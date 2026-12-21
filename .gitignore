@@ -1,0 +1,11 @@
+# Godot
+.godot/
+.import/
+*.translation
+export_presets.cfg
+export_credentials.cfg
+*.tmp
+# Python / Blender tool output
+__pycache__/
+*.pyc
+tools/_tex/
