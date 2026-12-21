@@ -3,14 +3,11 @@ extends Node
 ## Everything that reacts to the player touching water:
 ##  - ripples on the surface (splash rings, swim strokes, treading water, ambient drips),
 ##    fed to water_ice.gdshader as an array of expanding ring waves
-##  - droplets on the camera lens after surfacing (lens_wet.gdshader)
 ##  - sounds: splash in/out, strokes, bubbles, underwater ambience with a low-pass on the master
 ##    bus, a 3D lapping loop at the pit and random 3D drips
 ## The sounds are synthesised by tools/make_water_audio.py into res://audio/ (see also game_audio.gd).
 
-const LENS_SHADER := preload("res://shaders/lens_wet.gdshader")
 const MAX_RIPPLES := 24
-const POST_LAYER := 8 # same render layer as the underwater post quad: portal cameras skip it
 
 var player: Player
 var water_mat: ShaderMaterial
@@ -21,16 +18,16 @@ var freeze := 0.0 ## set by main.gd each frame (0 liquid .. 1 solid ice)
 var _ripples := PackedVector4Array()
 var _ripple_i := 0
 var _ripples_dirty := true
+var _ripple_used := 0 ## highest ring slot written + 1
+var _ripple_end := 0.0 ## clock time after which every ring has died out
+var _ripple_count_sent := -1
 var _clock := 0.0
 
 var _stroke_t := 0.0
 var _tread_t := 1.0
 var _drip_t := 2.0
 
-var _lens_mat := ShaderMaterial.new()
-var _lens_quad: MeshInstance3D
-var _wet := 0.0
-var _wet_time := 0.0
+var _wet := 0.0 ## how recently we surfaced (1 -> 0): drives the runoff drips
 var _drain_left := 0
 var _drain_t := 0.0
 
@@ -59,7 +56,6 @@ func setup(p_player: Player, p_water_mat: ShaderMaterial, p_water_y: float, p_re
 	_ripples.resize(MAX_RIPPLES)
 	water_mat.set_shader_parameter("ripples", _ripples)
 
-	_build_lens()
 	_build_audio()
 	player.splashed.connect(_on_splashed)
 
@@ -68,24 +64,10 @@ func setup(p_player: Player, p_water_mat: ShaderMaterial, p_water_y: float, p_re
 
 func add_ripple(pos: Vector3, amp: float, delay := 0.0) -> void:
 	_ripples[_ripple_i] = Vector4(pos.x, pos.z, _clock + delay, amp)
+	_ripple_used = maxi(_ripple_used, _ripple_i + 1)
+	_ripple_end = maxf(_ripple_end, _clock + delay + 6.0) # the shader drops a ring after 6 s
 	_ripple_i = (_ripple_i + 1) % MAX_RIPPLES
 	_ripples_dirty = true
-
-
-# --------------------------------------------------------------------------- lens
-
-func _build_lens() -> void:
-	_lens_mat.shader = LENS_SHADER
-	_lens_quad = MeshInstance3D.new()
-	var qm := QuadMesh.new()
-	qm.size = Vector2(2.0, 2.0)
-	_lens_quad.mesh = qm
-	_lens_quad.material_override = _lens_mat
-	_lens_quad.extra_cull_margin = 16384.0
-	_lens_quad.layers = POST_LAYER
-	_lens_quad.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_lens_quad.visible = false
-	player.camera.add_child(_lens_quad)
 
 
 # --------------------------------------------------------------------------- audio
@@ -183,6 +165,10 @@ func _process(delta: float) -> void:
 		return
 	_clock += delta
 	water_mat.set_shader_parameter("ripple_now", _clock)
+	var count := _ripple_used if _clock < _ripple_end else 0
+	if count != _ripple_count_sent:
+		_ripple_count_sent = count
+		water_mat.set_shader_parameter("ripple_count", count)
 	if _ripples_dirty:
 		water_mat.set_shader_parameter("ripples", _ripples)
 		_ripples_dirty = false
@@ -190,7 +176,7 @@ func _process(delta: float) -> void:
 	var liquid := player.water_active and freeze < 0.9
 	_update_swimming(delta, liquid)
 	_update_ambient(delta, liquid)
-	_update_lens(delta)
+	_update_surfacing(delta)
 	_update_audio_mix(delta)
 
 
@@ -239,18 +225,16 @@ func _update_ambient(delta: float, liquid: bool) -> void:
 	_loop_lap.volume_db = lerpf(-9.0, -50.0, freeze)
 
 
-func _update_lens(delta: float) -> void:
+func _update_surfacing(delta: float) -> void:
 	var under := player.head_under
 	if under:
 		_wet = 1.0
-		_wet_time = 0.0
 		_drain_left = 0
-	elif _was_under: # just surfaced: drops everywhere, runoff dripping off the player
+	elif _was_under: # just surfaced: runoff dripping off the player
 		_drain_left = 5
 		_drain_t = 0.25
 		_play("splash_small", -9.0, 1.1)
 	if _wet > 0.0 and not under:
-		_wet_time += delta
 		_wet = maxf(_wet - delta / 9.0, 0.0)
 		if _drain_left > 0:
 			_drain_t -= delta
@@ -260,13 +244,6 @@ func _update_lens(delta: float) -> void:
 				_play_drip(Vector3(pos.x, maxf(player.global_position.y, water_y), pos.z),
 					-10.0 - 2.5 * float(5 - _drain_left))
 				_drain_left -= 1
-	# lens drops only show above water (the underwater post covers the view below it)
-	_lens_quad.visible = _wet > 0.01 and not under
-	if _lens_quad.visible:
-		var vs := get_viewport().get_visible_rect().size
-		_lens_mat.set_shader_parameter("wet", _wet)
-		_lens_mat.set_shader_parameter("drop_time", _wet_time)
-		_lens_mat.set_shader_parameter("aspect", vs.x / maxf(vs.y, 1.0))
 	if under and not _was_under:
 		_play("bubbles", -6.0)
 	_was_under = under

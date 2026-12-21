@@ -8,6 +8,8 @@ static var FLIP := Basis(Vector3.UP, PI)
 const SIZE := Vector2(1.2, 2.2)
 const HALO_SCALE := 1.6
 const MAX_RENDER_DISTANCE := 40.0
+const LIGHT_ENERGY := 2.6
+const LIGHT_RANGE := 7.5
 
 var linked: Portal
 var host: PhysicsBody3D # the body this portal is mounted on (collision is relaxed near it)
@@ -15,6 +17,7 @@ var active := false
 var prev_local := Vector3.ZERO
 var has_prev := false
 var viewport_scale := 0.75
+var res_scale := 1.0 ## quality preset multiplier on the feed resolution
 var rim_color := Color.WHITE
 
 var viewport: SubViewport
@@ -24,6 +27,8 @@ var halo: MeshInstance3D
 var mat: ShaderMaterial
 var halo_mat: ShaderMaterial
 var open_tween: Tween
+var light: OmniLight3D # the portal glows: tinted light spilling onto the wall, floor and player
+var open_v := 0.0
 
 
 func setup(shader: Shader, halo_shader: Shader, p_rim: Color, lite_env: Environment) -> void:
@@ -71,12 +76,34 @@ func setup(shader: Shader, halo_shader: Shader, p_rim: Color, lite_env: Environm
 	halo_mat.set_shader_parameter("open_amount", 0.0)
 	halo.material_override = halo_mat
 	add_child(halo)
+
+	light = OmniLight3D.new()
+	light.light_color = rim_color
+	light.omni_range = LIGHT_RANGE
+	light.omni_attenuation = 1.7
+	light.light_specular = 0.6
+	light.shadow_enabled = false # no shadow maps: cheap enough for two always-on lights
+	light.distance_fade_enabled = true
+	light.distance_fade_begin = 22.0
+	light.distance_fade_length = 10.0
+	light.light_energy = 0.0
+	light.position = Vector3(0.0, 0.0, 0.55) # just in front of the opening, lights the wall around it
+	add_child(light)
 	visible = false
 
 
 func _set_open(v: float) -> void:
+	open_v = v
+	_update_light()
 	mat.set_shader_parameter("open_amount", v)
 	halo_mat.set_shader_parameter("open_amount", v)
+
+
+func _update_light() -> void:
+	# brighter once the pair is linked, with a faint energy flicker
+	var linked_on := linked != null and linked.active
+	var flick := 1.0 + 0.07 * sin(Time.get_ticks_msec() * 0.011) * sin(Time.get_ticks_msec() * 0.0037)
+	light.light_energy = LIGHT_ENERGY * maxf(open_v, 0.0) * (1.0 if linked_on else 0.55) * flick
 
 
 func place(t: Transform3D, p_host: PhysicsBody3D) -> void:
@@ -97,12 +124,15 @@ func place(t: Transform3D, p_host: PhysicsBody3D) -> void:
 func clear() -> void:
 	active = false
 	visible = false
+	open_v = 0.0
+	light.light_energy = 0.0
 	has_prev = false
 	host = null
 	viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
 
 
 func update_view(main_cam: Camera3D) -> void:
+	_update_light()
 	var linked_on := linked != null and linked.active
 	mat.set_shader_parameter("linked_active", 1.0 if (active and linked_on) else 0.0)
 	if not (active and linked_on) or not _is_visible_to(main_cam):
@@ -121,7 +151,7 @@ func update_view(main_cam: Camera3D) -> void:
 	var dist := maxf(global_position.distance_to(main_cam.global_position), 0.1)
 	var half_tan := tan(deg_to_rad(main_cam.fov) * 0.5)
 	var px_h := win.y * SIZE.y / (2.0 * dist * half_tan)
-	var h := clampi(int(ceil(px_h / 64.0)) * 64, 128, 1024)
+	var h := clampi(int(ceil(px_h * res_scale / 64.0)) * 64, 128, 1024)
 	var target := Vector2i(int(round(h * SIZE.x / SIZE.y)), h)
 	if viewport.size != target:
 		viewport.size = target

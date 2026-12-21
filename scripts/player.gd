@@ -34,6 +34,8 @@ var water_y := -0.6
 var water_rect := Rect2(-5.0, -5.0, 10.0, 10.0)
 var water_active := true ## false while the water is frozen solid
 var in_water := false
+var sprinting := false ## true while sprinting on the move (read by the viewmodel animation)
+var look_delta := Vector2.ZERO ## mouse movement since the viewmodel last consumed it (for weapon sway)
 var head_under := false
 var submersion := 0.0
 
@@ -71,6 +73,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		var sens := mouse_sensitivity * (camera.fov / normal_fov) # finer aim while zoomed
+		look_delta += event.relative
 		rotate_y(-event.relative.x * sens)
 		pitch = clampf(pitch - event.relative.y * sens, deg_to_rad(-89.0), deg_to_rad(89.0))
 		head.rotation.x = pitch
@@ -123,6 +126,7 @@ func _physics_process(delta: float) -> void:
 		speed = crouch_speed
 	elif Input.is_physical_key_pressed(KEY_SHIFT):
 		speed = sprint_speed
+	sprinting = speed == sprint_speed and dir != Vector3.ZERO
 
 	var accel := 40.0 if is_on_floor() else 8.0
 	velocity.x = move_toward(velocity.x, dir.x * speed, accel * delta)

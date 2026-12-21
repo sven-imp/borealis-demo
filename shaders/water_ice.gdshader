@@ -29,6 +29,7 @@ uniform vec3 moon_dir = vec3(0.4, 0.7, 0.5);
 
 // Interaction ripples, fed by main.gd: xy = centre (world xz), z = start time, w = amplitude (0 = unused).
 uniform vec4 ripples[24];
+uniform int ripple_count = 0; // slots in use; 0 while the water is calm = loops skipped entirely
 uniform float ripple_now = 0.0;
 uniform float ripple_speed = 1.9;
 uniform float ripple_normal = 0.8;
@@ -50,6 +51,9 @@ float ripple_field(vec2 p, out vec2 grad) {
 	float h = 0.0;
 	grad = vec2(0.0);
 	for (int i = 0; i < 24; i++) {
+		if (i >= ripple_count) {
+			break;
+		}
 		vec4 r = ripples[i];
 		float age = ripple_now - r.z;
 		if (r.w > 0.0 && age > 0.0 && age < 6.0) {

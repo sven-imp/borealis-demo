@@ -47,6 +47,19 @@ var muzzle_light: OmniLight3D
 var lamp_a_mat: StandardMaterial3D
 var lamp_b_mat: StandardMaterial3D
 var recoil := 0.0
+# viewmodel animation state (see _animate_viewmodel)
+const VM_INSPECT_TIME := 3.0
+var vm_phase := 0.0 ## walk-cycle phase, advances with distance travelled
+var vm_sway := Vector2.ZERO ## weapon lag behind mouse look
+var vm_land := 0.0 ## landing / jump spring (positive = tool dips)
+var vm_land_vel := 0.0
+var vm_draw := 0.0 ## 0 -> 1 while the tool is raised at start
+var vm_inspect := -1.0 ## seconds into the inspect animation, -1 = idle
+var vm_sprint := 0.0
+var vm_swim := 0.0
+var vm_was_floor := true
+var vm_fall_vy := 0.0
+var vm_shot := 0.0 ## random -1..1 per shot: which way the tool twists
 var spin_boost := 0.0
 var gauge := 0.2
 var retract := 0.0 ## 0..~0.6: how far the gun is pulled back / lowered to avoid clipping
@@ -62,6 +75,9 @@ var hud_timer := 0.0
 
 # underwater
 var moon_light: DirectionalLight3D
+var lamps: Array[OmniLight3D] = []
+var quality := 2 ## 0 low, 1 medium, 2 high (default); F2 cycles
+const QUALITY_NAMES := ["low", "medium", "high"]
 var uw_mat := ShaderMaterial.new()
 var uw_quad: MeshInstance3D
 var uw_motes: GPUParticles3D
@@ -167,6 +183,7 @@ func _build_environment() -> void:
 		lamp.distance_fade_begin = 30.0
 		lamp.distance_fade_length = 10.0
 		add_child(lamp)
+		lamps.append(lamp)
 		var bulb := MeshInstance3D.new()
 		var bm := BoxMesh.new()
 		bm.size = Vector3(0.35, 0.12, 0.35)
@@ -454,6 +471,8 @@ func _apply_tool_materials(mi: MeshInstance3D) -> void:
 
 func _fire_effects(p: Portal, hit_pos: Vector3) -> void:
 	audio.fire(p == portal_a)
+	vm_shot = randf_range(-1.0, 1.0)
+	vm_inspect = -1.0
 	recoil = 1.0
 	spin_boost = 30.0
 	energy_mat.set_shader_parameter("tint", p.rim_color)
@@ -509,15 +528,100 @@ func _animate_viewmodel(delta: float) -> void:
 		return
 	recoil = move_toward(recoil, 0.0, delta * 5.0)
 	spin_boost = move_toward(spin_boost, 0.0, delta * 25.0)
-	var t := Time.get_ticks_msec() * 0.001
-	var speed := Vector2(player.velocity.x, player.velocity.z).length()
-	var walk := clampf(speed / 8.0, 0.0, 1.0) if player.is_on_floor() else 0.0
-	var bob := Vector3(sin(t * 1.6) * 0.002, sin(t * 3.2) * 0.002, 0.0)
-	bob += Vector3(sin(t * 9.0) * 0.006, absf(cos(t * 9.0)) * 0.006, 0.0) * walk
 	retract = lerpf(retract, retract_target, clampf(delta * 14.0, 0.0, 1.0))
-	tool_node.position = tool_rest + Vector3(0.0, 0.012, 0.07) * recoil + bob \
-		+ Vector3(0.0, -retract * 0.15, retract * 1.0)
-	tool_node.rotation.x = recoil * 0.09 - retract * 1.5
+	var t := Time.get_ticks_msec() * 0.001
+	var vel := player.velocity
+	var speed := Vector2(vel.x, vel.z).length()
+	var on_floor := player.is_on_floor() and not player.in_water
+
+	# Draw: the tool is raised into view when the game starts, with the coil spinning up
+	vm_draw = minf(vm_draw + delta / 0.8, 1.0)
+	var ds := pow(1.0 - vm_draw, 3.0)
+	spin_boost = maxf(spin_boost, 14.0 * ds)
+
+	# State blends
+	var moving := speed > 0.5 and on_floor
+	vm_sprint = lerpf(vm_sprint, 1.0 if (player.sprinting and moving and retract < 0.3) else 0.0,
+		clampf(delta * 8.0, 0.0, 1.0))
+	vm_swim = lerpf(vm_swim, 1.0 if player.in_water else 0.0, clampf(delta * 4.0, 0.0, 1.0))
+	var walk := clampf(speed / 8.0, 0.0, 1.0) if on_floor else 0.0
+	if on_floor:
+		vm_phase += speed * delta * 1.15 # bob follows distance travelled, so it never slides
+
+	# Jump and landing: a damped spring that the tool dips on
+	if on_floor:
+		if not vm_was_floor and vm_fall_vy < -2.0:
+			vm_land_vel += clampf(-vm_fall_vy / 10.0, 0.2, 1.0) * 5.0
+	else:
+		vm_fall_vy = vel.y
+		if vm_was_floor and vel.y > 2.0:
+			vm_land_vel -= 1.8
+	vm_was_floor = on_floor
+	vm_land_vel += (-120.0 * vm_land - 11.0 * vm_land_vel) * delta
+	vm_land += vm_land_vel * delta
+
+	# Sway: mouse movement kicks the tool the other way, then it settles
+	vm_sway = (vm_sway + player.look_delta * 0.0016).limit_length(0.07)
+	player.look_delta = Vector2.ZERO
+	vm_sway *= exp(-delta * 7.0)
+
+	# Inspect (V): the tool turns to show its side while the coil spins; any action cancels it
+	var k := 0.0
+	if vm_inspect >= 0.0:
+		vm_inspect += delta
+		if vm_inspect >= VM_INSPECT_TIME or vm_sprint > 0.3 or recoil > 0.4 or vm_swim > 0.3 or retract > 0.3:
+			vm_inspect = -1.0
+		else:
+			k = smoothstep(0.0, 0.45, vm_inspect) * (1.0 - smoothstep(VM_INSPECT_TIME - 0.5, VM_INSPECT_TIME, vm_inspect))
+			spin_boost = maxf(spin_boost, 6.0 * k)
+
+	var pos := Vector3.ZERO
+	var rot := Vector3.ZERO
+	# draw-in
+	pos += Vector3(0.10, -0.32, 0.12) * ds
+	rot += Vector3(-0.9, 0.5, 0.35) * ds
+	# breathing
+	pos.y += sin(t * 1.6) * 0.0015 * (1.0 - vm_swim)
+	rot.z += sin(t * 1.1) * 0.004
+	# walk bob (stronger when sprinting, mostly gone in water)
+	var amp := walk * (1.0 + 0.6 * vm_sprint) * (1.0 - 0.7 * vm_swim)
+	pos.x += sin(vm_phase) * 0.006 * amp
+	pos.y += (0.002 - absf(sin(vm_phase)) * 0.008) * amp
+	rot.z += sin(vm_phase) * 0.022 * amp
+	rot.y += sin(vm_phase) * 0.014 * amp
+	rot.x += sin(vm_phase * 2.0) * 0.008 * amp
+	# sprint pose: tool lowered and angled across the body
+	pos += Vector3(0.05, -0.06, 0.05) * vm_sprint
+	rot += Vector3(-0.32, 0.5, 0.22) * vm_sprint
+	# mouse-look sway
+	rot.y += vm_sway.x * 0.9
+	rot.x += vm_sway.y * 0.9
+	pos.x -= vm_sway.x * 0.35
+	pos.y += vm_sway.y * 0.35
+	# jump / landing spring
+	pos.y -= vm_land * 0.045
+	pos.z += vm_land * 0.01
+	rot.x -= vm_land * 0.22
+	# crouch
+	pos.y -= player.crouch_t * 0.012
+	# swimming: sinks a little and drifts with the stroke
+	pos += Vector3(0.0, -0.03 + sin(t * 1.8) * 0.006, 0.02) * vm_swim
+	rot.z += sin(t * 1.2) * 0.05 * vm_swim
+	# firing kick: back, up and a random twist
+	pos += Vector3(0.0, 0.012, 0.07) * recoil
+	rot.x += 0.09 * recoil
+	rot.z += vm_shot * 0.07 * recoil
+	rot.y += vm_shot * 0.025 * recoil
+	# inspect
+	if k > 0.0:
+		pos += Vector3(-0.11, 0.05, 0.09) * k
+		rot += Vector3(0.22 * k, k * (-0.55 + 0.95 * sin(vm_inspect * 2.2)), k * 0.45 * sin(vm_inspect * 2.9))
+	# wall retract (see _update_viewmodel_retract)
+	pos += Vector3(0.0, -retract * 0.15, retract * 1.0)
+	rot.x -= retract * 1.5
+
+	tool_node.position = tool_rest + pos
+	tool_node.rotation = rot
 
 	if coil_ring != null:
 		coil_ring.rotate_z(delta * (1.2 + spin_boost))
@@ -693,6 +797,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			_fire(portal_b)
 	elif event is InputEventKey and event.pressed and not event.echo:
 		match event.physical_keycode:
+			KEY_V:
+				if vm_inspect < 0.0:
+					vm_inspect = 0.0
 			KEY_F:
 				freeze_target = 0.0 if freeze_target > 0.5 else 1.0
 				audio.freeze_toggled(freeze_target > 0.5)
@@ -706,6 +813,9 @@ func _unhandled_input(event: InputEvent) -> void:
 					audio.portals_cleared()
 				portal_a.clear()
 				portal_b.clear()
+			KEY_F2:
+				quality = (quality + 2) % 3 # high -> medium -> low -> high
+				_apply_quality()
 			KEY_F1:
 				auto_res = not auto_res
 				if not auto_res:
@@ -757,7 +867,7 @@ func _process(delta: float) -> void:
 		turbine.rotate_y(delta * 0.9 * (1.0 - smoothstep(0.3, 0.9, freeze)))
 
 	snow_particles.emitting = snow > 0.02
-	snow_particles.amount_ratio = clampf(snow, 0.02, 1.0)
+	snow_particles.amount_ratio = clampf(snow, 0.02, 1.0) * [0.35, 0.65, 1.0][quality]
 	snow_particles.global_position = Vector3(player.global_position.x, 12.0, player.global_position.z)
 
 	portal_a.update_view(player.camera)
@@ -772,12 +882,31 @@ func _process(delta: float) -> void:
 		_update_hud()
 
 
+## Quality presets for weaker GPUs. High is the full look; medium drops the heaviest GI/reflection
+## passes; low also drops fog, most shadows and halves portal-feed resolution.
+func _apply_quality() -> void:
+	var q := quality
+	env.sdfgi_enabled = q >= 2
+	env.ssr_enabled = q >= 2
+	env.ssil_enabled = q >= 2
+	env.ssao_enabled = q >= 1
+	env.volumetric_fog_enabled = q >= 1
+	for i in lamps.size():
+		lamps[i].shadow_enabled = (i < 2 and q >= 2) or (i < 1 and q == 1)
+	moon_light.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL if q == 0 \
+		else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	moon_light.directional_shadow_max_distance = 45.0 if q >= 1 else 28.0
+	for p: Portal in [portal_a, portal_b]:
+		p.res_scale = [0.5, 0.75, 1.0][q]
+		p.viewport.msaa_3d = Viewport.MSAA_2X if q >= 2 else Viewport.MSAA_DISABLED
+
+
 func _update_hud() -> void:
 	var auto_txt := " (auto)" if auto_res else ""
-	hud_label.text = "BOREALIS shader demo  |  %d fps  |  3D res %d%%%s\n" \
-		% [Engine.get_frames_per_second(), int(res_scale * 100.0), auto_txt] \
+	hud_label.text = "BOREALIS shader demo  |  %d fps  |  3D res %d%%%s  |  quality %s\n" \
+		% [Engine.get_frames_per_second(), int(res_scale * 100.0), auto_txt, QUALITY_NAMES[quality]] \
 		+ "WASD move  Shift sprint  Ctrl/C crouch  Space jump / swim up  Ctrl swim down  hold Z zoom\n" \
-		+ "LMB/RMB portal A/B  R clear   F freeze pit (%d%%)   G snow (%d%%)   H steam   F1 auto-res   Esc mouse" \
+		+ "LMB/RMB portal A/B  R clear   F freeze pit (%d%%)   G snow (%d%%)   H steam   V inspect   F1 auto-res   F2 quality   Esc mouse" \
 		% [int(freeze * 100.0), int(snow * 100.0)]
 
 

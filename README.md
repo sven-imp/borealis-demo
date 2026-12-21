@@ -68,7 +68,6 @@ Every environment model (pillar, sluice gate, turbine rotor, copper panel, helio
 
 ## Water interaction
 - `scripts/water_fx.gd` reacts to the player touching water. Ripples: splash rings on entry, swim strokes, treading water and random ceiling drips, all drawn by `water_ice.gdshader` as up to 24 expanding ring waves (`ripples[]`, `ripple_now`), with vertex displacement, exact normals and a bubbly foam crest. They calm down with depth and vanish as the pit freezes.
-- `shaders/lens_wet.gdshader`: droplets on the camera lens after surfacing; they shrink and slide as they dry (about 9 s). Alpha-blended and self-shaded, because sampling the screen texture would paint over the water.
 - Sounds (`audio/*.ogg`, synthesised by `tools/make_water_audio.py`, no samples needed): splash in / out, swim stroke (quieter and lower with the head under), bubbles on submerging, underwater ambience loop, runoff drips after surfacing, a 3D lapping loop at the pit and 3D drips. While your head is under, the master bus gets a low-pass (`AudioEffectLowPassFilter`, 20 kHz down to 650 Hz).
 
 ## Sound
@@ -78,3 +77,9 @@ All audio is synthesised with numpy (`tools/audio_synth.py` toolkit; `make_water
 - **Pit and weather:** ice cracking while the pit freezes (F), a thaw sound, snow gusts (G), wind that follows the snow level, steam hiss that follows H, and a turbine hum that slows and fades as the pit freezes.
 - **Plant ambience:** room tone plus occasional distant metal creaks and pipe clanks.
 Water sounds are in `scripts/water_fx.gd`. `scripts/audio_lib.gd` loads a sound (.ogg or .wav) and sets looping.
+
+## Viewmodel animation, portal light, quality
+- **K-44 animation** (`_animate_viewmodel` in `main.gd`): draw-in at start, breathing, stride-based walk bob, sprint pose, mouse-look sway, jump/landing spring, per-shot kick with a random twist, crouch dip, swimming drift, and a **V** inspect animation (cancelled by shooting, sprinting or swimming).
+- **Portals glow**: each portal has a tinted `OmniLight3D` (no shadow map) that follows its open animation, brighter once the pair is linked, with a slight flicker.
+- **Quality presets**: **F2** cycles high (default) / medium / low. Medium drops SDFGI, SSR and SSIL; low also drops fog, most shadows and halves the portal-feed resolution and snow density. The water ripple loops also cost nothing while the pit is calm.
+- Project icon: `icon.svg`.

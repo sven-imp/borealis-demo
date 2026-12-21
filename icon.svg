@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#070b1d"/>
+      <stop offset="0.65" stop-color="#14264a"/>
+      <stop offset="1" stop-color="#27456e"/>
+    </linearGradient>
+    <linearGradient id="aur" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#9a6bff" stop-opacity="0"/>
+      <stop offset="0.25" stop-color="#7d7bff" stop-opacity="0.75"/>
+      <stop offset="0.6" stop-color="#2fe9b4" stop-opacity="0.95"/>
+      <stop offset="1" stop-color="#8dffd0" stop-opacity="0.15"/>
+    </linearGradient>
+    <linearGradient id="aur2" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2fe9b4" stop-opacity="0"/>
+      <stop offset="0.5" stop-color="#3fd0ff" stop-opacity="0.7"/>
+      <stop offset="1" stop-color="#b6ffe8" stop-opacity="0.1"/>
+    </linearGradient>
+    <radialGradient id="ringglow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0.55" stop-color="#7ff3ff" stop-opacity="0"/>
+      <stop offset="0.8" stop-color="#7ff3ff" stop-opacity="0.45"/>
+      <stop offset="1" stop-color="#7ff3ff" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="blur" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="3.2"/></filter>
+    <filter id="blur2" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="1.6"/></filter>
+    <clipPath id="tile"><rect width="128" height="128" rx="22"/></clipPath>
+  </defs>
+  <g clip-path="url(#tile)">
+    <rect width="128" height="128" fill="url(#sky)"/>
+    <!-- stars -->
+    <g fill="#e9f3ff">
+      <circle cx="14" cy="16" r="0.9"/><circle cx="31" cy="9" r="0.7"/><circle cx="52" cy="14" r="0.8"/>
+      <circle cx="96" cy="10" r="0.9"/><circle cx="113" cy="22" r="0.7"/><circle cx="76" cy="6" r="0.6"/>
+      <circle cx="8" cy="40" r="0.6"/><circle cx="120" cy="46" r="0.8"/><circle cx="44" cy="30" r="0.5"/>
+    </g>
+    <!-- aurora curtains -->
+    <g filter="url(#blur)">
+      <path d="M-6 74 C 14 38, 30 70, 50 40 S 86 22, 104 50 S 126 52, 134 34 L134 82 L-6 82 Z" fill="url(#aur)" opacity="0.9"/>
+      <path d="M-6 82 C 20 58, 38 80, 62 56 S 100 44, 134 66 L134 96 L-6 96 Z" fill="url(#aur2)" opacity="0.75"/>
+    </g>
+    <g filter="url(#blur2)" opacity="0.8">
+      <path d="M8 70 C 22 44, 34 66, 50 42" stroke="#c8fff0" stroke-width="1.6" fill="none" opacity="0.7"/>
+      <path d="M58 40 C 78 22, 94 44, 112 42" stroke="#d9ccff" stroke-width="1.4" fill="none" opacity="0.7"/>
+    </g>
+    <!-- distant ridge -->
+    <path d="M0 98 L14 90 L26 95 L44 84 L58 92 L74 86 L92 94 L108 87 L128 96 L128 128 L0 128 Z" fill="#0c1a33"/>
+    <!-- brutalist dam: stepped concrete mass with lit sluice slits -->
+    <path d="M18 128 L18 104 L34 104 L34 96 L50 96 L50 90 L78 90 L78 96 L94 96 L94 104 L110 104 L110 128 Z" fill="#05080f"/>
+    <path d="M18 104 L34 104 L34 96 L50 96 L50 90 L78 90 L78 96 L94 96 L94 104 L110 104" stroke="#4a6a93" stroke-width="1.2" fill="none" opacity="0.8"/>
+    <g fill="#ffb347">
+      <rect x="40" y="108" width="3.2" height="12" rx="0.8"/>
+      <rect x="62.4" y="108" width="3.2" height="12" rx="0.8"/>
+      <rect x="84.8" y="108" width="3.2" height="12" rx="0.8"/>
+    </g>
+    <!-- snow line -->
+    <path d="M0 122 C 30 118, 60 124, 128 119 L128 128 L0 128 Z" fill="#dbe9f7" opacity="0.9"/>
+    <!-- phase anchor ring above the dam -->
+    <circle cx="64" cy="64" r="26" fill="url(#ringglow)"/>
+    <circle cx="64" cy="64" r="17" fill="none" stroke="#7ff3ff" stroke-width="3.4"/>
+    <circle cx="64" cy="64" r="17" fill="none" stroke="#ffffff" stroke-width="1.1" opacity="0.9"/>
+    <circle cx="64" cy="64" r="11.5" fill="#06122a" opacity="0.55"/>
+    <circle cx="64" cy="64" r="11.5" fill="none" stroke="#7ff3ff" stroke-width="0.9" opacity="0.5" stroke-dasharray="3 3"/>
+  </g>
+</svg>
