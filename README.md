@@ -83,3 +83,9 @@ Water sounds are in `scripts/water_fx.gd`. `scripts/audio_lib.gd` loads a sound 
 - **Portals glow**: each portal has a tinted `OmniLight3D` (no shadow map) that follows its open animation, brighter once the pair is linked, with a slight flicker.
 - **Quality presets**: **F2** cycles high (default) / medium / low. Medium drops SDFGI, SSR and SSIL; low also drops fog, most shadows and halves the portal-feed resolution and snow density. The water ripple loops also cost nothing while the pit is calm.
 - Project icon: `icon.svg`.
+
+## Intro, menus, settings, bunnyhopping
+- **Intro** (`scripts/intro_ui.gd`, `shaders/intro_aurora.gdshader`): aurora fades in over the polar night, the facility name, the title, then Fröken Svea's welcome with a chime. Any key or click skips it (or tick "Skip intro on startup").
+- **Main menu / pause** (`scripts/menu_ui.gd`): Play / Settings / Quit over a slow orbit of the flooded pit. **Esc** in game pauses (Resume / Settings / Main menu / Quit).
+- **Settings** (`scripts/game_settings.gd`, saved to `user://settings.cfg`): master volume, mouse sensitivity, FOV, bunnyhopping, viewmodel animation strength, quality preset, dynamic resolution, fullscreen, VSync, HUD, skip intro. They apply live; F1 / F2 stay in sync with the menu.
+- **Bunnyhopping** (`_move_source` in `player.gd`, Source-style): friction is skipped on the frame you jump and the air wish-speed cap is small, so turning while strafing in the air (A or D plus mouse) builds speed. Hold **Space** to keep hopping on landing. Speed is soft-capped at 20 m/s, shows in the HUD, and widens the FOV slightly. Turn it off in Settings for the old movement.

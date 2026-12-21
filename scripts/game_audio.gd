@@ -112,6 +112,11 @@ func _play3d(sfx_name: String, pos: Vector3, vol := 0.0, pitch := 1.0) -> void:
 
 # --------------------------------------------------------------------------- events (called by main.gd)
 
+## Plays a sound for the UI / intro (not positional).
+func play_ui(sfx_name: String, vol := -6.0) -> void:
+	_play(sfx_name, vol)
+
+
 func fire(is_a: bool) -> void:
 	_play("portal_fire_a" if is_a else "portal_fire_b", -4.0)
 	_play("k44_whine", -11.0, _rng.randf_range(0.95, 1.1))

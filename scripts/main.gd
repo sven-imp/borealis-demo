@@ -76,6 +76,14 @@ var hud_timer := 0.0
 # underwater
 var moon_light: DirectionalLight3D
 var lamps: Array[OmniLight3D] = []
+enum GameState { INTRO, MENU, PLAYING, PAUSED }
+var state := GameState.INTRO
+var menu_ui: MenuUI
+var intro_ui: IntroUI
+var menu_cam: Camera3D
+var menu_time := 0.0
+var hud_layer: CanvasLayer
+var vm_anim_scale := 1.0 ## "Viewmodel animation" setting
 var quality := 2 ## 0 low, 1 medium, 2 high (default); F2 cycles
 const QUALITY_NAMES := ["low", "medium", "high"]
 var uw_mat := ShaderMaterial.new()
@@ -105,6 +113,106 @@ func _ready() -> void:
 	add_child(audio)
 	audio.setup(player, turbine.global_position, haze_root, haze_root.global_position)
 	_build_hud()
+	_build_menus()
+	GameSettings.load_settings()
+	for k: String in GameSettings.data.keys():
+		_apply_setting(k, GameSettings.data[k])
+	player.pause_requested.connect(func() -> void:
+		if state == GameState.PLAYING:
+			_set_state(GameState.PAUSED))
+	_set_state(GameState.MENU if GameSettings.data["skip_intro"] else GameState.INTRO)
+
+
+# --------------------------------------------------------------------------- menus, intro, settings
+
+func _build_menus() -> void:
+	menu_cam = Camera3D.new()
+	menu_cam.fov = 62.0
+	menu_cam.near = 0.05
+	menu_cam.far = 400.0
+	add_child(menu_cam)
+
+	menu_ui = MenuUI.new()
+	add_child(menu_ui)
+	menu_ui.play_pressed.connect(func() -> void:
+		vm_draw = 0.0 # raise the tool into view
+		vm_inspect = -1.0
+		_set_state(GameState.PLAYING))
+	menu_ui.resume_pressed.connect(func() -> void: _set_state(GameState.PLAYING))
+	menu_ui.main_menu_pressed.connect(func() -> void: _set_state(GameState.MENU))
+	menu_ui.quit_pressed.connect(func() -> void: get_tree().quit())
+	menu_ui.setting_changed.connect(_apply_setting)
+
+
+func _set_state(s: GameState) -> void:
+	state = s
+	var in_game := s == GameState.PLAYING or s == GameState.PAUSED
+	player.controls_enabled = s == GameState.PLAYING
+	get_tree().paused = s == GameState.PAUSED
+	if tool_node != null:
+		tool_node.visible = in_game
+	if hud_layer != null:
+		hud_layer.visible = s == GameState.PLAYING and bool(GameSettings.data["show_hud"])
+	if in_game:
+		player.camera.make_current()
+	else:
+		menu_cam.make_current()
+	match s:
+		GameState.INTRO:
+			Input.mouse_mode = Input.MOUSE_MODE_HIDDEN
+			menu_ui.close()
+			intro_ui = IntroUI.new()
+			add_child(intro_ui)
+			intro_ui.cue.connect(func(n: String) -> void: audio.play_ui(n))
+			intro_ui.finished.connect(func() -> void: _set_state(GameState.MENU))
+		GameState.MENU:
+			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+			menu_ui.open(MenuUI.Mode.MAIN)
+		GameState.PLAYING:
+			menu_ui.close()
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		GameState.PAUSED:
+			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+			menu_ui.open(MenuUI.Mode.PAUSE)
+
+
+## Slow orbit of the flooded pit behind the main menu.
+func _update_menu_camera(delta: float) -> void:
+	menu_time += delta
+	var a := menu_time * 0.07 + 0.6
+	menu_cam.global_position = Vector3(cos(a) * 9.0, 2.7 + sin(menu_time * 0.13) * 0.5, sin(a) * 9.0)
+	menu_cam.look_at(Vector3(0.0, 0.2, 0.0), Vector3.UP)
+
+
+func _apply_setting(key: String, value: Variant) -> void:
+	match key:
+		"master_volume":
+			AudioServer.set_bus_volume_db(0, linear_to_db(maxf(float(value), 0.0001)))
+		"mouse_sens":
+			player.mouse_sensitivity = 0.0022 * float(value)
+		"fov":
+			player.normal_fov = float(value)
+		"viewmodel_anim":
+			vm_anim_scale = float(value)
+		"quality":
+			quality = clampi(int(value), 0, 2)
+			_apply_quality()
+		"auto_res":
+			auto_res = bool(value)
+			if not auto_res:
+				res_scale = 1.0
+				_apply_res_scale()
+		"fullscreen":
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if bool(value)
+				else DisplayServer.WINDOW_MODE_WINDOWED)
+		"vsync":
+			DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if bool(value)
+				else DisplayServer.VSYNC_DISABLED)
+		"bunnyhop":
+			player.bunnyhop = bool(value)
+		"show_hud":
+			if hud_layer != null:
+				hud_layer.visible = state == GameState.PLAYING and bool(value)
 
 
 # --------------------------------------------------------------------------- environment
@@ -551,7 +659,7 @@ func _animate_viewmodel(delta: float) -> void:
 	# Jump and landing: a damped spring that the tool dips on
 	if on_floor:
 		if not vm_was_floor and vm_fall_vy < -2.0:
-			vm_land_vel += clampf(-vm_fall_vy / 10.0, 0.2, 1.0) * 5.0
+			vm_land_vel += clampf(-vm_fall_vy / 10.0, 0.2, 1.0) * 5.0 * vm_anim_scale
 	else:
 		vm_fall_vy = vel.y
 		if vm_was_floor and vel.y > 2.0:
@@ -561,7 +669,7 @@ func _animate_viewmodel(delta: float) -> void:
 	vm_land += vm_land_vel * delta
 
 	# Sway: mouse movement kicks the tool the other way, then it settles
-	vm_sway = (vm_sway + player.look_delta * 0.0016).limit_length(0.07)
+	vm_sway = (vm_sway + player.look_delta * 0.0016 * vm_anim_scale).limit_length(0.07)
 	player.look_delta = Vector2.ZERO
 	vm_sway *= exp(-delta * 7.0)
 
@@ -584,7 +692,7 @@ func _animate_viewmodel(delta: float) -> void:
 	pos.y += sin(t * 1.6) * 0.0015 * (1.0 - vm_swim)
 	rot.z += sin(t * 1.1) * 0.004
 	# walk bob (stronger when sprinting, mostly gone in water)
-	var amp := walk * (1.0 + 0.6 * vm_sprint) * (1.0 - 0.7 * vm_swim)
+	var amp := walk * (1.0 + 0.6 * vm_sprint) * (1.0 - 0.7 * vm_swim) * vm_anim_scale
 	pos.x += sin(vm_phase) * 0.006 * amp
 	pos.y += (0.002 - absf(sin(vm_phase)) * 0.008) * amp
 	rot.z += sin(vm_phase) * 0.022 * amp
@@ -672,6 +780,7 @@ func _build_snow() -> void:
 func _build_hud() -> void:
 	var layer := CanvasLayer.new()
 	layer.layer = 2
+	hud_layer = layer
 	add_child(layer)
 	hud_label = Label.new()
 	hud_label.position = Vector2(14, 10)
@@ -790,6 +899,8 @@ func _teleport(src: Portal, dst: Portal) -> void:
 # --------------------------------------------------------------------------- loop
 
 func _unhandled_input(event: InputEvent) -> void:
+	if state != GameState.PLAYING:
+		return
 	if event is InputEventMouseButton and event.pressed and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		if event.button_index == MOUSE_BUTTON_LEFT:
 			_fire(portal_a)
@@ -815,9 +926,11 @@ func _unhandled_input(event: InputEvent) -> void:
 				portal_b.clear()
 			KEY_F2:
 				quality = (quality + 2) % 3 # high -> medium -> low -> high
+				GameSettings.set_value("quality", quality)
 				_apply_quality()
 			KEY_F1:
 				auto_res = not auto_res
+				GameSettings.set_value("auto_res", auto_res)
 				if not auto_res:
 					res_scale = 1.0
 					_apply_res_scale()
@@ -849,6 +962,8 @@ func _update_viewmodel_retract() -> void:
 
 
 func _process(delta: float) -> void:
+	if state == GameState.MENU or state == GameState.INTRO:
+		_update_menu_camera(delta)
 	freeze = move_toward(freeze, freeze_target, delta * 0.18)
 	# Ice only turns solid when nobody is swimming in the pit (otherwise it would crush the player).
 	var ice_solid := freeze > 0.92 and not player.in_water
@@ -903,10 +1018,11 @@ func _apply_quality() -> void:
 
 func _update_hud() -> void:
 	var auto_txt := " (auto)" if auto_res else ""
-	hud_label.text = "BOREALIS shader demo  |  %d fps  |  3D res %d%%%s  |  quality %s\n" \
-		% [Engine.get_frames_per_second(), int(res_scale * 100.0), auto_txt, QUALITY_NAMES[quality]] \
+	hud_label.text = "BOREALIS shader demo  |  %d fps  |  3D res %d%%%s  |  quality %s  |  speed %.1f m/s\n" \
+		% [Engine.get_frames_per_second(), int(res_scale * 100.0), auto_txt, QUALITY_NAMES[quality],
+			Vector2(player.velocity.x, player.velocity.z).length()] \
 		+ "WASD move  Shift sprint  Ctrl/C crouch  Space jump / swim up  Ctrl swim down  hold Z zoom\n" \
-		+ "LMB/RMB portal A/B  R clear   F freeze pit (%d%%)   G snow (%d%%)   H steam   V inspect   F1 auto-res   F2 quality   Esc mouse" \
+		+ "LMB/RMB portal A/B  R clear   F freeze pit (%d%%)   G snow (%d%%)   H steam   V inspect   F1 auto-res   F2 quality   Esc menu" \
 		% [int(freeze * 100.0), int(snow * 100.0)]
 
 
