@@ -27,7 +27,7 @@ vec4 drops(vec2 uv, float scale, float seed, float slide) {
 	c.y += min(drop_time * slide * 0.1 * (0.4 + r.y), 0.14);         // slides down a little as it dries
 	vec2 d = (f - c) * vec2(1.0, 0.8);                               // slightly teardrop
 	float dist = length(d);
-	float mask = smoothstep(size, size * 0.7, dist) * alive;
+	float mask = (1.0 - smoothstep(size * 0.7, size, dist)) * alive;
 	// dome normal, light from the upper left
 	vec2 nxy = d / max(size, 0.01);
 	float nz = sqrt(max(1.0 - dot(nxy, nxy), 0.0));

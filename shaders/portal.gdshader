@@ -53,7 +53,7 @@ void fragment() {
 	vec2 rc = rot * c;
 	float energy = fbm2(rc * 3.0 + vec2(TIME * 0.2, 0.0));
 	vec3 fill = mix(rim_color * 0.12, rim_color * 2.2, energy);
-	fill += rim_color * smoothstep(0.55, 0.0, r) * 0.8; // bright core
+	fill += rim_color * (1.0 - smoothstep(0.0, 0.55, r)) * 0.8; // bright core
 
 	vec3 inner = mix(fill, view, linked_active);
 	inner = mix(inner, inner * (rim_color * 1.6 + 0.4), rim * 0.4);
