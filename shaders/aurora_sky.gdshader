@@ -11,7 +11,7 @@ uniform vec3 aurora_low : source_color = vec3(0.10, 1.00, 0.40);
 uniform vec3 aurora_mid : source_color = vec3(0.10, 0.75, 0.80);
 uniform vec3 aurora_high : source_color = vec3(0.70, 0.18, 0.85);
 uniform vec3 aurora_top : source_color = vec3(0.90, 0.12, 0.30);
-uniform float aurora_intensity = 1.4;
+uniform float aurora_intensity = 3.2;
 uniform float aurora_speed = 0.05;
 uniform float star_brightness = 1.3;
 uniform vec3 moon_dir = vec3(0.42, 0.62, 0.66);
@@ -38,19 +38,19 @@ vec3 aurora(vec3 dir, float t) {
 		float u = q.x * 0.22 + sin(q.y * 0.16 + t * 3.0) * 0.9 + sin(q.y * 0.43 - t * 5.0) * 0.25;
 		vec2 w = vec2(u, q.y * 0.07 + t);
 		float ribbon = 0.6 * vnoise2(w) + 0.4 * vnoise2(w * 2.1 + 5.0);
-		float curtain = smoothstep(0.48, 0.72, ribbon);
+		float curtain = smoothstep(0.40, 0.64, ribbon);
 		// Vertical rays: fine streaks along the curtain direction that shimmer over time.
 		float rays = 0.55 + 0.45 * vnoise2(vec2(u * 16.0, t * 9.0 + fi * 3.0));
 		// Bright, sharp lower edge and a long soft fade upwards.
-		float edge = smoothstep(0.40, 0.62, ribbon) * (1.0 - smoothstep(0.62, 0.95, ribbon) * 0.5);
+		float edge = smoothstep(0.34, 0.56, ribbon) * (1.0 - smoothstep(0.62, 0.95, ribbon) * 0.5);
 		vec3 c = mix(aurora_low, aurora_mid, smoothstep(0.0, 0.35, fi));
 		c = mix(c, aurora_high, smoothstep(0.35, 0.75, fi));
 		c = mix(c, aurora_top, smoothstep(0.75, 1.0, fi) * 0.6);
-		col += c * (curtain * rays * 0.7 + edge * 0.5) * (1.0 - fi * 0.65) * (3.0 / float(LAYERS));
+		col += c * (curtain * rays * 0.7 + edge * 0.5) * (1.0 - fi * 0.65) * (5.5 / float(LAYERS));
 	}
 	// Slow brightness pulsing across the sky.
 	float pulse = 0.8 + 0.2 * sin(t * 6.0 + dir.x * 3.0);
-	return col * pulse * smoothstep(0.0, 0.22, dir.y);
+	return col * pulse * smoothstep(0.0, 0.10, dir.y);
 }
 
 void sky() {
@@ -98,9 +98,9 @@ void sky() {
 	vec3 au = aurora(dir, TIME * aurora_speed) * aurora_intensity * lit;
 
 	// Faint aurora wash on the horizon so the glow reads as bouncing off the fjord.
-	vec3 wash = aurora_low * 0.05 * exp(-abs(up) * 7.0) * aurora_intensity * lit;
+	vec3 wash = aurora_low * 0.12 * exp(-abs(up) * 7.0) * aurora_intensity * lit;
 
 	// Aurora outshines the faintest stars behind it.
 	float au_l = clamp(dot(au, vec3(0.33)), 0.0, 1.0);
-	COLOR = base + moon + (stars + milky) * (1.0 - au_l * 0.7) + au + wash;
+	COLOR = base + moon + (stars + milky) * (1.0 - au_l * 0.7) + au * 1.3 + wash;
 }
