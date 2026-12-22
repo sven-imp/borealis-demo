@@ -230,7 +230,7 @@ func _build_environment() -> void:
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = 1.6
+	env.ambient_light_energy = 0.9 # night: dim ambient from the dark sky
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	env.tonemap_exposure = 0.95
@@ -245,19 +245,19 @@ func _build_environment() -> void:
 	env.sdfgi_use_occlusion = true
 
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.30, 0.40, 0.60)
-	env.fog_density = 0.002
+	env.fog_light_color = Color(0.05, 0.08, 0.17)
+	env.fog_density = 0.003
 	env.volumetric_fog_enabled = true
 	env.volumetric_fog_density = 0.025
-	env.volumetric_fog_albedo = Color(0.70, 0.80, 1.00)
+	env.volumetric_fog_albedo = Color(0.35, 0.45, 0.70)
 	env.volumetric_fog_length = 60.0
 	env.volumetric_fog_anisotropy = 0.4
 
 	env.glow_enabled = true
-	env.glow_intensity = 0.8
+	env.glow_intensity = 1.0
 	env.glow_bloom = 0.05
 	env.adjustment_enabled = true
-	env.adjustment_saturation = 1.1
+	env.adjustment_saturation = 1.05
 	env.adjustment_contrast = 1.05
 
 	var we := WorldEnvironment.new()
@@ -269,8 +269,8 @@ func _build_environment() -> void:
 	moon_light = moon
 	moon.rotation_degrees = Vector3(-38.0, 35.0, 0.0)
 	sky_mat.set_shader_parameter("moon_dir", moon.transform.basis.z) # direction towards the moon
-	moon.light_color = Color(0.55, 0.65, 1.0)
-	moon.light_energy = 0.9
+	moon.light_color = Color(0.45, 0.58, 1.0)
+	moon.light_energy = 0.6
 	moon.light_volumetric_fog_energy = 1.5
 	moon.shadow_enabled = true
 	moon.directional_shadow_max_distance = 45.0
@@ -284,7 +284,7 @@ func _build_environment() -> void:
 		var lamp := OmniLight3D.new()
 		lamp.position = Vector3(8.0 * sx - 0.9 * sx, 3.6, 8.0 * sz - 0.9 * sz)
 		lamp.light_color = Color(1.0, 0.62, 0.30)
-		lamp.light_energy = 6.0
+		lamp.light_energy = 8.0
 		lamp.omni_range = 14.0
 		lamp.light_volumetric_fog_energy = 2.0
 		lamp.shadow_enabled = i < 2

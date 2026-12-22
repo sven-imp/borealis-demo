@@ -104,3 +104,8 @@ Water sounds are in `scripts/water_fx.gd`. `scripts/audio_lib.gd` loads a sound 
   portals face each other). Each portal keeps two feed buffers: the player's camera sees the newest one, the
   portal cameras see their own portal surface using the previous frame. Quality `Low` turns it off to save
   memory and GPU time.
+
+### Night setting
+The whole scene is graded as night: dimmer sky-driven ambient light, darker blue fog, weaker and bluer moonlight,
+brighter facility lamps and a little more bloom so lamps, portals and the aurora stand out. Tweak the values at the
+top of `_build_environment()` in `scripts/main.gd` if it is too dark for your screen.
