@@ -137,3 +137,13 @@ or when columns switch on and off, and the film clears from the top with an unev
   hi-vis suit with a battery pack. It is invisible in first person (render layer 8 is culled by your camera) but
   you see it in portals and water reflections. `scripts/player_body.gd` animates it: walk/run swing, head pitch
   follows the camera, crouch squash and a face-down swim pose.
+
+### Player body PBR, water through portals
+- `models/player_body.glb` now has baked PBR (albedo / occlusion-roughness-metal / normal, JPEG inside the glb to keep
+  the download small): quilted insulated fabric with a rip-stop grid, fading at seams and dirty in folds, matte webbing,
+  retroreflective tape, a glossy scratched visor and rubber boots. Rebuild with `tools/build_player.py`
+  (`PLAYER_TEX_SIZE`, `PLAYER_PBR=0` to skip the bake).
+- **Water seen through portals:** portal cameras draw their own copy of the water mesh (same material, so ripples and ice
+  match) with the planar reflection switched off per instance (`reflect_gate`), because that mirror image is made for
+  your eye. If a portal exit is below the water line, the portal view now also gets the underwater look (absorption,
+  fog, light shafts), which previously only your own camera had.

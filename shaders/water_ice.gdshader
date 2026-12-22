@@ -39,6 +39,9 @@ uniform float ripple_normal = 0.8;
 uniform sampler2D reflect_tex : source_color, filter_linear, repeat_disable;
 uniform vec4 reflect_rect = vec4(-5.0, -5.0, 5.0, 5.0); // xmin, zmin, xmax, zmax
 uniform float reflect_amount : hint_range(0.0, 1.0) = 0.0;
+// Per mesh instance: 1 on the player's water mesh, 0 on the copy that portal cameras draw (the mirror
+// image is made for the player's eye, so it would be wrong from a portal camera's point of view).
+instance uniform float reflect_gate : hint_range(0.0, 1.0) = 1.0;
 uniform float reflect_distort : hint_range(0.0, 0.2) = 0.05;
 uniform sampler2D screen_tex : hint_screen_texture, repeat_disable, filter_linear_mipmap;
 uniform sampler2D depth_tex : hint_depth_texture, repeat_disable, filter_nearest;
@@ -197,7 +200,8 @@ void fragment() {
 	// ---- Planar reflection, weighted by Fresnel (grazing angles mirror, looking down sees through) ----
 	vec3 refl = vec3(0.0);
 	float refl_w = 0.0;
-	if (reflect_amount > 0.001) {
+	float reflect_on = reflect_amount * reflect_gate;
+	if (reflect_on > 0.001) {
 		vec2 rsize = reflect_rect.zw - reflect_rect.xy;
 		vec2 ruv2 = (world_pos.xz - reflect_rect.xy) / rsize;
 		ruv2.y = 1.0 - ruv2.y; // image "up" is +Z
@@ -205,13 +209,13 @@ void fragment() {
 		vec2 edge = smoothstep(vec2(0.0), vec2(0.04), ruv2) * (1.0 - smoothstep(vec2(0.96), vec2(1.0), ruv2));
 		refl = textureLod(reflect_tex, clamp(ruv2, vec2(0.002), vec2(0.998)), mix(0.0, 2.5, ice)).rgb;
 		float fres = 0.02 + 0.98 * pow(1.0 - clamp(dot(nw, Vw), 0.0, 1.0), 5.0);
-		refl_w = clamp(fres * 1.6, 0.0, 1.0) * edge.x * edge.y * reflect_amount * (1.0 - foam) * (1.0 - 0.5 * ice);
+		refl_w = clamp(fres * 1.6, 0.0, 1.0) * edge.x * edge.y * reflect_on * (1.0 - foam) * (1.0 - 0.5 * ice);
 	}
 
 	ALBEDO = mix(water_albedo, ice_albedo, ice) * (1.0 - refl_w);
 	EMISSION = mix(water_emit, ice_emit, ice) * (1.0 - refl_w) + vec3(0.6, 0.85, 1.0) * front_glow * 0.5 + refl * refl_w;
 	ROUGHNESS = mix(0.03, 0.10, ice) + foam * 0.5;
-	SPECULAR = mix(0.55, 0.12, reflect_amount * (1.0 - ice)); // the mirror image already contains the sky
+	SPECULAR = mix(0.55, 0.12, reflect_on * (1.0 - ice)); // the mirror image already contains the sky
 	METALLIC = 0.0;
 	}
 }

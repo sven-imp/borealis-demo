@@ -154,6 +154,32 @@ arm("R")
 leg("L")
 leg("R")
 
+# ---------------------------------------------------------------- PBR bake (set PLAYER_PBR=0 to skip)
+if os.environ.get("PLAYER_PBR", "1") != "0":
+    import tempfile
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import pbr_bake
+    big = int(os.environ.get("PLAYER_TEX_SIZE", "512"))
+    texdir = os.environ.get("PLAYER_TEXDIR") or tempfile.mkdtemp(prefix="player_tex_")
+    small = max(big // 2, 128)
+    parts = {o.name: o for o in bpy.data.objects if o.type == "MESH"}
+    # the baker deletes the materials it merges, so every part needs its own copies
+    for o in parts.values():
+        for i, m in enumerate(list(o.data.materials)):
+            o.data.materials[i] = m.copy()
+    pbr_bake.apply([(parts["Torso"], big, "PlayerTorso"), (parts["Head"], small, "PlayerHead"),
+                    (parts["ArmL"], small, "PlayerArmL"), (parts["ArmR"], small, "PlayerArmR"),
+                    (parts["LegL"], small, "PlayerLegL"), (parts["LegR"], small, "PlayerLegR")],
+                   texdir, cfg=pbr_bake.PLAYER_CFG)
+    # the bake helper copies lose emission: restore the lamp
+    for m in bpy.data.materials:
+        if m.name.startswith("M_HeadLamp"):
+            b = m.node_tree.nodes["Principled BSDF"].inputs
+            b["Base Color"].default_value = (0.8, 0.9, 1.0, 1)
+            b["Emission Color"].default_value = (0.7, 0.85, 1.0, 1)
+            b["Emission Strength"].default_value = 3.0
+    print("TEXDIR", texdir)
+
 tris = 0
 for o in bpy.data.objects:
     if o.type == "MESH":
@@ -163,5 +189,6 @@ for o in bpy.data.objects:
 print("TRIANGLES", tris)
 bpy.ops.object.select_all(action="SELECT")
 bpy.ops.export_scene.gltf(filepath=OUT, export_format="GLB", use_selection=True, export_apply=True,
-                          export_yup=True, export_cameras=False, export_lights=False, export_tangents=False)
+                          export_yup=True, export_cameras=False, export_lights=False, export_tangents=True,
+                          export_image_format="JPEG", export_image_quality=88)
 print("EXPORTED", OUT, os.path.getsize(OUT))

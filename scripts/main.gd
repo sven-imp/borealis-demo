@@ -490,10 +490,21 @@ func _build_level() -> void:
 	pm.subdivide_depth = 128
 	water.mesh = pm
 	water.material_override = water_mat
-	water.layers = 1 | Portal.WATER_BIT # not drawn by its own reflection camera
+	water.layers = Portal.WATER_BIT # the player's camera only: not its own reflection, not portal cameras
+	water.set_instance_shader_parameter("reflect_gate", 1.0)
 	water.position = Vector3(0, -0.6, 0)
 	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(water)
+	# Copy for the portal cameras: same mesh, same material (ripples, freeze...), but no planar
+	# reflection, because that image is made for the player's eye and would be wrong from a portal.
+	var water_p := MeshInstance3D.new()
+	water_p.mesh = pm
+	water_p.material_override = water_mat
+	water_p.layers = Portal.PORTAL_WATER_BIT
+	water_p.position = water.position
+	water_p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	water_p.set_instance_shader_parameter("reflect_gate", 0.0)
+	add_child(water_p)
 
 	# Walkable ice: collision only switches on once the surface has fully frozen
 	ice_body = _static_box(Vector3(0, -0.7, 0), Vector3(10, 0.2, 10), surface_mat, false)
@@ -822,6 +833,8 @@ func _build_portals() -> void:
 	portal_b = Portal.new()
 	add_child(portal_a)
 	add_child(portal_b)
+	portal_a.water_y = WATER_Y
+	portal_b.water_y = WATER_Y
 	portal_a.setup(PORTAL_SHADER, PORTAL_HALO_SHADER, Color(0.10, 0.55, 1.0), lite, 0)
 	portal_b.setup(PORTAL_SHADER, PORTAL_HALO_SHADER, Color(1.0, 0.45, 0.10), lite, 1)
 	water_refl = WaterReflection.new()

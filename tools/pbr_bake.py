@@ -190,6 +190,56 @@ def compose(idx, ao, edge, seed=7):
         rough[s] = 0.32 + 0.5 * pat + 0.1 * B
         height[s] = 0.25 * pat * (F - 0.5) + 0.08 * (B - 0.5)
 
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+
+    # 8: insulated suit fabric (quilted twill with a rip-stop grid, faded at the seams, dirty in folds)
+    s = idx == 8
+    if s.any():
+        A, B, C, F = nA[s], nB[s], nC[s], nF[s]
+        E, V, D = e[s], cav[s], dirt[s]
+        twill = (((xx[s] + yy[s]) // 2) % 2).astype(np.float32)
+        grid = ((xx[s] % 16 < 1.0) | (yy[s] % 16 < 1.0)).astype(np.float32)
+        fade = smooth(0.2, 0.7, E) * 0.45 + 0.25 * smooth(0.55, 0.8, A)
+        base = col((0.80, 0.26, 0.04)) * (0.85 + 0.3 * B)[:, None]
+        pale = col((0.90, 0.50, 0.22))
+        a = base * (1 - fade)[:, None] + pale * fade[:, None]
+        a = a * (1 - 0.7 * D)[:, None] * (0.94 + 0.06 * twill)[:, None] * (1 - 0.12 * grid)[:, None]
+        oil = smooth(0.62, 0.78, C * 0.8 + V * 0.4)[:, None]
+        alb[s] = a * (1 - 0.55 * oil) + col((0.05, 0.035, 0.02)) * 0.55 * oil
+        rough[s] = np.clip(0.78 + 0.12 * twill - 0.15 * oil[:, 0] + 0.08 * B, 0.0, 1.0)
+        height[s] = 0.10 * twill + 0.25 * grid + 0.25 * (F - 0.5) + 0.4 * (B - 0.5) * V
+
+    # 9: dark webbing / pads: coarse weave, matte, edge fray
+    s = idx == 9
+    if s.any():
+        B, F, E, D = nB[s], nF[s], e[s], dirt[s]
+        weave = (((xx[s] // 2) + (yy[s] // 2)) % 2).astype(np.float32)
+        alb[s] = col((0.05, 0.055, 0.06)) * (0.7 + 0.6 * B)[:, None] * (0.9 + 0.2 * weave)[:, None] \
+            + col((0.06, 0.06, 0.06)) * (E * 0.8 + D * 0.4)[:, None]
+        rough[s] = 0.88 - 0.1 * E
+        height[s] = 0.3 * weave + 0.2 * (F - 0.5)
+
+    # 10: retroreflective tape: bead texture, metallic-ish, scuffed and dirty
+    s = idx == 10
+    if s.any():
+        A, B, F, D, S = nA[s], nB[s], nF[s], dirt[s], scr[s]
+        beads = np.clip((F - 0.5) * 4.0 + 0.5, 0.0, 1.0)
+        a = col((0.72, 0.72, 0.68)) * (0.8 + 0.4 * beads)[:, None]
+        a = a * (1 - 0.6 * D)[:, None] * (1 - 0.35 * S)[:, None]
+        alb[s] = a
+        metal[s] = 0.55 * (1 - 0.6 * D)
+        rough[s] = 0.28 + 0.35 * beads + 0.3 * D
+        height[s] = 0.12 * (beads - 0.5)
+
+    # 11: visor: near-black glossy glass, fine scratches roughen it
+    s = idx == 11
+    if s.any():
+        B, S, D = nB[s], scr[s], dirt[s]
+        alb[s] = col((0.012, 0.028, 0.035)) * (0.8 + 0.4 * B)[:, None] + col((0.05, 0.06, 0.06)) * (S * 0.6)[:, None]
+        metal[s] = 0.85
+        rough[s] = 0.06 + 0.45 * S + 0.25 * D
+        height[s] = -0.1 * S
+
     return alb, rough, metal, blur3(height)
 
 
@@ -350,6 +400,14 @@ ENV_CFG = dict(
 )
 
 
+PLAYER_CFG = dict(
+    id_order=["M_Suit", "M_SuitDark", "M_Stripe", "M_Visor", "M_Rubber"],
+    classes=[8, 9, 10, 11, 3],
+    passthrough=[],
+    skip=["M_HeadLamp"],  # emissive lamp keeps its own material
+)
+
+
 def _base(name):
     import re
     return re.sub(r"\.\d{3}$", "", name)
@@ -418,14 +476,14 @@ def _process(obj, size, tag, texdir, cfg=None):
         ID_ORDER, PASSTHROUGH = cfg["id_order"], cfg["passthrough"]
         _merge_materials(obj)
         orig_mats = list(obj.data.materials)  # slots get swapped to bake helpers below
-        skip_slots = [i for i, sl in enumerate(obj.material_slots) if sl.material.name in cfg["skip"]]
+        skip_slots = [i for i, sl in enumerate(obj.material_slots) if _base(sl.material.name) in cfg["skip"]]
         keep_slots = [i for i in range(len(obj.material_slots)) if i not in skip_slots]
         if not keep_slots:
             print("  nothing to bake")
             return
     mesh = obj.data
-    names = [obj.material_slots[p.material_index].material.name for p in mesh.polygons]
-    slot_names = [s.material.name for s in obj.material_slots]
+    names = [_base(obj.material_slots[p.material_index].material.name) for p in mesh.polygons]
+    slot_names = [_base(s.material.name) for s in obj.material_slots]
 
     if cfg is None:
         _repack_uvs(obj)

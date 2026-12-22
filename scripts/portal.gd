@@ -17,11 +17,13 @@ const NESTED_BITS := [16, 32]
 ## Render layer 8: the player's own body. Hidden from the player's camera (first person), but visible
 ## in portal views and water reflections.
 const PLAYER_BIT := 128
-const WATER_BIT := 64 ## render layer 7: the water surface (hidden from its own reflection camera)
+const WATER_BIT := 64 ## render layer 7: the water surface the player's camera sees
+const PORTAL_WATER_BIT := 256 ## render layer 9: a copy of the water that only portal cameras draw
+const UNDERWATER_SHADER := preload("res://shaders/underwater_post.gdshader")
 
 ## Cull mask for cameras that are not portal cameras: everything except the nested surfaces.
 static func world_cull_mask() -> int:
-	return 0xFFFFF & ~(int(NESTED_BITS[0]) | int(NESTED_BITS[1]) | PLAYER_BIT)
+	return 0xFFFFF & ~(int(NESTED_BITS[0]) | int(NESTED_BITS[1]) | PLAYER_BIT | PORTAL_WATER_BIT)
 
 
 ## Environment for cameras that render into a texture which is later drawn by the main camera
@@ -57,6 +59,8 @@ var viewport: SubViewport ## the viewport written this frame (the newest finishe
 var cam: Camera3D
 var vps: Array[SubViewport] = []
 var cams: Array[Camera3D] = []
+var uw_quads: Array[MeshInstance3D] = []
+var water_y := -0.6 ## set by main.gd
 var recursive := false ## portals visible inside portals (needs a second feed buffer)
 var nested_bit := 16
 var _write := 0
@@ -149,13 +153,30 @@ func _add_view() -> void:
 	vp.use_debanding = false
 	add_child(vp)
 	var c := Camera3D.new()
-	c.cull_mask = 1 | PLAYER_BIT # world + the player's body; set_recursive() adds this portal's nested surface
+	c.cull_mask = 1 | PLAYER_BIT | PORTAL_WATER_BIT | nested_bit # world, player body, portal-side water, own nested layer
 	if _env != null:
 		c.environment = _env
 	vp.add_child(c)
 	c.current = true
 	vps.append(vp)
 	cams.append(c)
+
+	# Underwater look for when this portal's camera is below the water (the player's own post quad
+	# lives on a layer portal cameras never draw): same shader, one material and quad per camera.
+	var um := ShaderMaterial.new()
+	um.shader = UNDERWATER_SHADER
+	um.set_shader_parameter("water_y", water_y)
+	var uq := MeshInstance3D.new()
+	var qm := QuadMesh.new()
+	qm.size = Vector2(2.0, 2.0)
+	uq.mesh = qm
+	uq.material_override = um
+	uq.extra_cull_margin = 16384.0
+	uq.layers = nested_bit # only this portal's cameras (the player's camera culls nested bits)
+	uq.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	uq.visible = false
+	c.add_child(uq)
+	uw_quads.append(uq)
 
 
 ## Recursive portals: portal cameras also draw this portal's own surface (a portal seen from the other
@@ -168,7 +189,7 @@ func set_recursive(on: bool) -> void:
 	if on and vps.size() < 2:
 		_add_view()
 	for c in cams:
-		c.cull_mask = (1 | PLAYER_BIT | nested_bit) if on else (1 | PLAYER_BIT)
+		c.cull_mask = 1 | PLAYER_BIT | PORTAL_WATER_BIT | nested_bit
 	surface_n.visible = on
 	if not on:
 		_write = 0
@@ -277,6 +298,18 @@ func update_view(main_cam: Camera3D) -> void:
 	var near := maxf(eye.z, 0.02)
 	var k := near / eye.z
 	cam.set_frustum(SIZE.y * k, Vector2(-eye.x, -eye.y) * k, near, main_cam.far)
+	_update_underwater()
+
+
+func _update_underwater() -> void:
+	var uq := uw_quads[_write]
+	var depth := water_y - cam.global_position.y
+	uq.visible = depth > 0.0
+	if uq.visible:
+		var um := uq.material_override as ShaderMaterial
+		um.set_shader_parameter("water_y", water_y)
+		um.set_shader_parameter("depth_below", depth)
+		um.set_shader_parameter("strength", clampf(depth * 8.0, 0.0, 1.0))
 
 
 func _is_visible_to(main_cam: Camera3D) -> bool:
