@@ -109,3 +109,9 @@ Water sounds are in `scripts/water_fx.gd`. `scripts/audio_lib.gd` loads a sound 
 The whole scene is graded as night: dimmer sky-driven ambient light, darker blue fog, weaker and bluer moonlight,
 brighter facility lamps and a little more bloom so lamps, portals and the aurora stand out. Tweak the values at the
 top of `_build_environment()` in `scripts/main.gd` if it is too dark for your screen.
+
+### Screen drips v2
+`shaders/screen_drips.gdshader` was reworked: beads are teardrop-shaped lenses (flipped refraction, dark rim,
+glint), grow when they start, slide in pause-and-go steps and thin out at the end of their run. Trails grow
+from where the bead began and fade behind it. Everything fades continuously, so nothing pops when the lens dries
+or when columns switch on and off, and the film clears from the top with an uneven front.
