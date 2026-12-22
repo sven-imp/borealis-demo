@@ -10,6 +10,15 @@ const HALO_SCALE := 1.6
 const MAX_RENDER_DISTANCE := 40.0
 const LIGHT_ENERGY := 2.6
 const LIGHT_RANGE := 7.5
+const MAIN_LAYER := 2 ## render layer 2: what the player's camera sees of the portal (surface + halo)
+## Render layers 5 and 6: the "nested" surface only the portal cameras see (one per portal), so the
+## player's camera can use the newest feed while the portal cameras use the previous frame's.
+const NESTED_BITS := [16, 32]
+
+## Cull mask for cameras that are not portal cameras: everything except the nested surfaces.
+static func world_cull_mask() -> int:
+	return 0xFFFFF & ~(int(NESTED_BITS[0]) | int(NESTED_BITS[1]))
+
 
 var linked: Portal
 var host: PhysicsBody3D # the body this portal is mounted on (collision is relaxed near it)
@@ -20,9 +29,19 @@ var viewport_scale := 0.75
 var res_scale := 1.0 ## quality preset multiplier on the feed resolution
 var rim_color := Color.WHITE
 
-var viewport: SubViewport
+var viewport: SubViewport ## the viewport written this frame (the newest finished feed)
 var cam: Camera3D
+var vps: Array[SubViewport] = []
+var cams: Array[Camera3D] = []
+var recursive := false ## portals visible inside portals (needs a second feed buffer)
+var nested_bit := 16
+var _write := 0
+var _env: Environment
+var _tex_main: Texture2D
+var _tex_nested: Texture2D
 var surface: MeshInstance3D
+var surface_n: MeshInstance3D # same quad for portal cameras: samples the previous frame's feed
+var mat_n: ShaderMaterial
 var halo: MeshInstance3D
 var mat: ShaderMaterial
 var halo_mat: ShaderMaterial
@@ -31,28 +50,19 @@ var light: OmniLight3D # the portal glows: tinted light spilling onto the wall, 
 var open_v := 0.0
 
 
-func setup(shader: Shader, halo_shader: Shader, p_rim: Color, lite_env: Environment) -> void:
+func setup(shader: Shader, halo_shader: Shader, p_rim: Color, lite_env: Environment, p_index := 0) -> void:
 	rim_color = p_rim
-	viewport = SubViewport.new()
-	viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
-	viewport.size = Vector2i(960, 540)
-	viewport.msaa_3d = Viewport.MSAA_2X # thin wall ribs alias badly at 0.5-0.75x resolution
-	viewport.positional_shadow_atlas_size = 1024 # smaller shadow atlas per portal view
-	viewport.use_debanding = false
-	add_child(viewport)
-
-	cam = Camera3D.new()
-	cam.cull_mask = 1 # layer 1 only: portal surfaces live on layer 2 -> no recursion
-	if lite_env != null:
-		cam.environment = lite_env
-	viewport.add_child(cam)
-	cam.current = true
+	nested_bit = NESTED_BITS[p_index % 2]
+	_env = lite_env
+	_add_view()
+	viewport = vps[0]
+	cam = cams[0]
 
 	surface = MeshInstance3D.new()
 	var quad := QuadMesh.new()
 	quad.size = SIZE
 	surface.mesh = quad
-	surface.layers = 2
+	surface.layers = MAIN_LAYER
 	surface.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mat = ShaderMaterial.new()
 	mat.shader = shader
@@ -62,11 +72,25 @@ func setup(shader: Shader, halo_shader: Shader, p_rim: Color, lite_env: Environm
 	surface.material_override = mat
 	add_child(surface)
 
+	# Duplicate of the surface for the portal cameras only (recursive portals).
+	surface_n = MeshInstance3D.new()
+	surface_n.mesh = quad
+	surface_n.layers = nested_bit
+	surface_n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mat_n = ShaderMaterial.new()
+	mat_n.shader = shader
+	mat_n.set_shader_parameter("portal_tex", viewport.get_texture())
+	mat_n.set_shader_parameter("rim_color", rim_color)
+	mat_n.set_shader_parameter("open_amount", 0.0)
+	surface_n.material_override = mat_n
+	surface_n.visible = false
+	add_child(surface_n)
+
 	halo = MeshInstance3D.new()
 	var hq := QuadMesh.new()
 	hq.size = SIZE * HALO_SCALE
 	halo.mesh = hq
-	halo.layers = 2
+	halo.layers = MAIN_LAYER | nested_bit # visible to the player and, when recursive, to the portal cameras
 	halo.position.z = -0.012 # just in front of the wall, behind the surface
 	halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	halo_mat = ShaderMaterial.new()
@@ -92,10 +116,55 @@ func setup(shader: Shader, halo_shader: Shader, p_rim: Color, lite_env: Environm
 	visible = false
 
 
+func _add_view() -> void:
+	var vp := SubViewport.new()
+	vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	vp.size = Vector2i(960, 540) if vps.is_empty() else vps[0].size
+	vp.msaa_3d = Viewport.MSAA_2X if vps.is_empty() else vps[0].msaa_3d # thin wall ribs alias badly at 0.5-0.75x
+	vp.positional_shadow_atlas_size = 1024 # smaller shadow atlas per portal view
+	vp.use_debanding = false
+	add_child(vp)
+	var c := Camera3D.new()
+	c.cull_mask = 1 # world only; set_recursive() adds this portal's nested surface
+	if _env != null:
+		c.environment = _env
+	vp.add_child(c)
+	c.current = true
+	vps.append(vp)
+	cams.append(c)
+
+
+## Recursive portals: portal cameras also draw this portal's own surface (a portal seen from the other
+## side of the pair), fed by the previous frame's image, so portals show portals inside portals.
+## Costs a second feed buffer per portal, so the low quality preset turns it off.
+func set_recursive(on: bool) -> void:
+	if on == recursive:
+		return
+	recursive = on
+	if on and vps.size() < 2:
+		_add_view()
+	for c in cams:
+		c.cull_mask = (1 | nested_bit) if on else 1
+	surface_n.visible = on
+	if not on:
+		_write = 0
+		viewport = vps[0]
+		cam = cams[0]
+		mat.set_shader_parameter("portal_tex", vps[0].get_texture())
+		for i in range(1, vps.size()):
+			vps[i].render_target_update_mode = SubViewport.UPDATE_DISABLED
+
+
+func set_msaa(m: Viewport.MSAA) -> void:
+	for vp in vps:
+		vp.msaa_3d = m
+
+
 func _set_open(v: float) -> void:
 	open_v = v
 	_update_light()
 	mat.set_shader_parameter("open_amount", v)
+	mat_n.set_shader_parameter("open_amount", v)
 	halo_mat.set_shader_parameter("open_amount", v)
 
 
@@ -134,15 +203,19 @@ func clear() -> void:
 func update_view(main_cam: Camera3D) -> void:
 	_update_light()
 	var linked_on := linked != null and linked.active
-	mat.set_shader_parameter("linked_active", 1.0 if (active and linked_on) else 0.0)
+	var lk := 1.0 if (active and linked_on) else 0.0
+	mat.set_shader_parameter("linked_active", lk)
+	mat_n.set_shader_parameter("linked_active", lk)
 	if not (active and linked_on) or not _is_visible_to(main_cam):
-		viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		for vp in vps:
+			vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
 		return
 
 	# The viewer's eye in THIS portal's local space (+Z = out of the portal, towards the viewer).
 	var eye := global_transform.affine_inverse() * main_cam.global_position
 	if eye.z <= 0.005:
-		viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		for vp in vps:
+			vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
 		return
 
 	# Resolution follows the portal's projected size on screen (quantised to avoid re-allocating
@@ -153,9 +226,23 @@ func update_view(main_cam: Camera3D) -> void:
 	var px_h := win.y * SIZE.y / (2.0 * dist * half_tan)
 	var h := clampi(int(ceil(px_h * res_scale / 64.0)) * 64, 128, 1024)
 	var target := Vector2i(int(round(h * SIZE.x / SIZE.y)), h)
-	if viewport.size != target:
-		viewport.size = target
-	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	for vp in vps:
+		if vp.size != target:
+			vp.size = target
+
+	# Ping-pong: render into one buffer while the portal cameras read the other (last frame's feed).
+	# The player's camera sees the buffer being written, so its view has no extra latency.
+	var prev := _write
+	if recursive:
+		_write = 1 - _write
+	viewport = vps[_write]
+	cam = cams[_write]
+	for i in vps.size():
+		vps[i].render_target_update_mode = \
+			SubViewport.UPDATE_ALWAYS if i == _write else SubViewport.UPDATE_DISABLED
+	mat.set_shader_parameter("portal_tex", viewport.get_texture())
+	if recursive:
+		mat_n.set_shader_parameter("portal_tex", vps[prev].get_texture())
 
 	# Off-axis ("window") projection: the camera sits at the mirrored eye, axis-aligned with the
 	# exit portal, and its frustum is skewed to pass exactly through the opening. The near plane

@@ -89,3 +89,18 @@ Water sounds are in `scripts/water_fx.gd`. `scripts/audio_lib.gd` loads a sound 
 - **Main menu / pause** (`scripts/menu_ui.gd`): Play / Settings / Quit over a slow orbit of the flooded pit. **Esc** in game pauses (Resume / Settings / Main menu / Quit).
 - **Settings** (`scripts/game_settings.gd`, saved to `user://settings.cfg`): master volume, mouse sensitivity, FOV, bunnyhopping, viewmodel animation strength, quality preset, dynamic resolution, fullscreen, VSync, HUD, skip intro. They apply live; F1 / F2 stay in sync with the menu.
 - **Bunnyhopping** (`_move_source` in `player.gd`, Source-style): friction is skipped on the frame you jump and the air wish-speed cap is small, so turning while strafing in the air (A or D plus mouse) builds speed. Hold **Space** to keep hopping on landing. Speed is soft-capped at 20 m/s, shows in the HUD, and widens the FOV slightly. Turn it off in Settings for the old movement.
+
+## Night sky, screen drips, recursive portals
+
+- **Night aurora sky** (`shaders/aurora_sky.gdshader`): the scene is a clear polar night. The sky has a moon
+  (disc, halo, direction matches the moonlight `DirectionalLight3D`), two star layers with colour tints, a faint
+  Milky Way band and animated aurora curtains with vertical rays (green lower edge to teal, violet and crimson
+  high up). The aurora and moon are damped in the ambient/reflection pass so they don't tint the scene.
+- **Water running down the screen** (`shaders/screen_drips.gdshader`, driven by `water_fx.gd`): after your head
+  leaves the water a wet film clears from the top of the screen while beads slide down in stop-and-go jumps,
+  leaving thin trails, and small static droplets evaporate. It refracts the rendered frame and fades over about
+  9 seconds. It is separate from the removed bubble overlay.
+- **Recursive portals** (`portal.gd`): portals now show portals inside portals (infinite-hall effect when two
+  portals face each other). Each portal keeps two feed buffers: the player's camera sees the newest one, the
+  portal cameras see their own portal surface using the previous frame. Quality `Low` turns it off to save
+  memory and GPU time.

@@ -127,6 +127,7 @@ func _ready() -> void:
 
 func _build_menus() -> void:
 	menu_cam = Camera3D.new()
+	menu_cam.cull_mask = Portal.world_cull_mask()
 	menu_cam.fov = 62.0
 	menu_cam.near = 0.05
 	menu_cam.far = 400.0
@@ -232,7 +233,7 @@ func _build_environment() -> void:
 	env.ambient_light_energy = 1.6
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	env.tonemap_exposure = 1.0
+	env.tonemap_exposure = 0.95
 
 	env.ssr_enabled = true
 	env.ssr_max_steps = 64
@@ -267,6 +268,7 @@ func _build_environment() -> void:
 	var moon := DirectionalLight3D.new()
 	moon_light = moon
 	moon.rotation_degrees = Vector3(-38.0, 35.0, 0.0)
+	sky_mat.set_shader_parameter("moon_dir", moon.transform.basis.z) # direction towards the moon
 	moon.light_color = Color(0.55, 0.65, 1.0)
 	moon.light_energy = 0.9
 	moon.light_volumetric_fog_energy = 1.5
@@ -517,6 +519,7 @@ func _build_player() -> void:
 	player = Player.new()
 	player.position = Vector3(0, 0.05, 9.5)
 	add_child(player)
+	player.camera.cull_mask = Portal.world_cull_mask() # not the portal-camera-only nested surfaces
 	_build_viewmodel()
 
 
@@ -817,8 +820,8 @@ func _build_portals() -> void:
 	portal_b = Portal.new()
 	add_child(portal_a)
 	add_child(portal_b)
-	portal_a.setup(PORTAL_SHADER, PORTAL_HALO_SHADER, Color(0.10, 0.55, 1.0), lite)
-	portal_b.setup(PORTAL_SHADER, PORTAL_HALO_SHADER, Color(1.0, 0.45, 0.10), lite)
+	portal_a.setup(PORTAL_SHADER, PORTAL_HALO_SHADER, Color(0.10, 0.55, 1.0), lite, 0)
+	portal_b.setup(PORTAL_SHADER, PORTAL_HALO_SHADER, Color(1.0, 0.45, 0.10), lite, 1)
 	portal_a.linked = portal_b
 	portal_b.linked = portal_a
 
@@ -1013,7 +1016,8 @@ func _apply_quality() -> void:
 	moon_light.directional_shadow_max_distance = 45.0 if q >= 1 else 28.0
 	for p: Portal in [portal_a, portal_b]:
 		p.res_scale = [0.5, 0.75, 1.0][q]
-		p.viewport.msaa_3d = Viewport.MSAA_2X if q >= 2 else Viewport.MSAA_DISABLED
+		p.set_msaa(Viewport.MSAA_2X if q >= 2 else Viewport.MSAA_DISABLED)
+		p.set_recursive(q >= 1)
 
 
 func _update_hud() -> void:

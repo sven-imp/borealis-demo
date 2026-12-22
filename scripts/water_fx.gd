@@ -8,6 +8,8 @@ extends Node
 ## The sounds are synthesised by tools/make_water_audio.py into res://audio/ (see also game_audio.gd).
 
 const MAX_RIPPLES := 24
+const DRIP_SHADER := preload("res://shaders/screen_drips.gdshader")
+const DRIP_DURATION := 9.0 ## seconds for the water to run off the lens
 
 var player: Player
 var water_mat: ShaderMaterial
@@ -26,6 +28,10 @@ var _clock := 0.0
 var _stroke_t := 0.0
 var _tread_t := 1.0
 var _drip_t := 2.0
+
+var _drip_mat: ShaderMaterial
+var _drip_rect: ColorRect
+var _since := 0.0 ## seconds since the head left the water
 
 var _wet := 0.0 ## how recently we surfaced (1 -> 0): drives the runoff drips
 var _drain_left := 0
@@ -56,6 +62,7 @@ func setup(p_player: Player, p_water_mat: ShaderMaterial, p_water_y: float, p_re
 	_ripples.resize(MAX_RIPPLES)
 	water_mat.set_shader_parameter("ripples", _ripples)
 
+	_build_drip_overlay()
 	_build_audio()
 	player.splashed.connect(_on_splashed)
 
@@ -225,8 +232,39 @@ func _update_ambient(delta: float, liquid: bool) -> void:
 	_loop_lap.volume_db = lerpf(-9.0, -50.0, freeze)
 
 
+func _build_drip_overlay() -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = 5 # above the 3D view and HUD, below the menus
+	add_child(layer)
+	_drip_mat = ShaderMaterial.new()
+	_drip_mat.shader = DRIP_SHADER
+	_drip_rect = ColorRect.new()
+	_drip_rect.material = _drip_mat
+	_drip_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_drip_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_drip_rect.visible = false
+	layer.add_child(_drip_rect)
+
+
+func _update_drip_overlay(delta: float, under: bool) -> void:
+	if under:
+		_since = 0.0
+	else:
+		_since += delta
+	# Fully wet for the first moments, then fading out as the water runs off.
+	var w := 0.0 if under else clampf(1.0 - _since / DRIP_DURATION, 0.0, 1.0)
+	_drip_rect.visible = w > 0.001 and not under
+	if not _drip_rect.visible:
+		return
+	var vp := get_viewport().get_visible_rect().size
+	_drip_mat.set_shader_parameter("wetness", w)
+	_drip_mat.set_shader_parameter("since", minf(_since, 60.0))
+	_drip_mat.set_shader_parameter("aspect", vp.x / maxf(vp.y, 1.0))
+
+
 func _update_surfacing(delta: float) -> void:
 	var under := player.head_under
+	_update_drip_overlay(delta, under)
 	if under:
 		_wet = 1.0
 		_drain_left = 0
