@@ -208,8 +208,8 @@ void fragment() {
 		ruv2 += nw.xz * reflect_distort * (1.0 - 0.6 * ice);
 		vec2 edge = smoothstep(vec2(0.0), vec2(0.04), ruv2) * (1.0 - smoothstep(vec2(0.96), vec2(1.0), ruv2));
 		refl = textureLod(reflect_tex, clamp(ruv2, vec2(0.002), vec2(0.998)), mix(0.0, 2.5, ice)).rgb;
-		float fres = 0.02 + 0.98 * pow(1.0 - clamp(dot(nw, Vw), 0.0, 1.0), 5.0);
-		refl_w = clamp(fres * 1.6, 0.0, 1.0) * edge.x * edge.y * reflect_on * (1.0 - foam) * (1.0 - 0.5 * ice);
+		float fres = 0.10 + 0.90 * pow(1.0 - clamp(dot(nw, Vw), 0.0, 1.0), 4.0); // stylised: night water mirrors even head-on
+		refl_w = clamp(fres * 1.5, 0.0, 0.92) * edge.x * edge.y * reflect_on * (1.0 - foam) * (1.0 - 0.5 * ice);
 	}
 
 	ALBEDO = mix(water_albedo, ice_albedo, ice) * (1.0 - refl_w);

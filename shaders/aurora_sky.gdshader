@@ -20,7 +20,7 @@ uniform float moon_size = 0.030;
 // The same sky feeds ambient light and reflections (radiance cubemap). Full-strength aurora there
 // tints everything green/purple, and the real moon is already a directional light, so both are
 // damped in that pass; the visible sky is unchanged.
-uniform float lighting_aurora_factor : hint_range(0.0, 1.0) = 0.12;
+uniform float lighting_aurora_factor : hint_range(0.0, 1.0) = 0.06;
 uniform float lighting_moon_factor : hint_range(0.0, 1.0) = 0.05;
 
 // One curtain: a wavy sheet standing on a meandering line. Returns its density at ground position p.
@@ -121,6 +121,11 @@ void sky() {
 	float lit = AT_CUBEMAP_PASS ? lighting_aurora_factor : 1.0;
 	float jit = hash21(floor(EYEDIR.xz * 900.0 + EYEDIR.y * 311.0));
 	vec3 au = aurora(dir, TIME * aurora_speed, jit) * aurora_intensity * lit;
+	if (AT_CUBEMAP_PASS) {
+		// Ambient/reflection light only gets a faint cool teal from the aurora: the magenta and
+		// crimson parts tinted the snow and walls pink.
+		au = vec3(0.25, 0.70, 0.80) * dot(au, vec3(0.33));
+	}
 
 	// Faint aurora wash on the horizon so the glow reads as bouncing off the fjord.
 	vec3 wash = aurora_low * 0.12 * exp(-abs(up) * 7.0) * aurora_intensity * lit;

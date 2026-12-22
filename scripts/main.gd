@@ -233,7 +233,7 @@ func _build_environment() -> void:
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = 0.9 # night: dim ambient from the dark sky
+	env.ambient_light_energy = 0.55 # night: dim ambient from the dark sky
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	env.tonemap_exposure = 0.95
@@ -257,7 +257,7 @@ func _build_environment() -> void:
 	env.volumetric_fog_anisotropy = 0.4
 
 	env.glow_enabled = true
-	env.glow_intensity = 1.0
+	env.glow_intensity = 0.7
 	env.glow_bloom = 0.05
 	env.adjustment_enabled = true
 	env.adjustment_saturation = 1.05
@@ -273,7 +273,7 @@ func _build_environment() -> void:
 	moon.rotation_degrees = Vector3(-38.0, 35.0, 0.0)
 	sky_mat.set_shader_parameter("moon_dir", moon.transform.basis.z) # direction towards the moon
 	moon.light_color = Color(0.45, 0.58, 1.0)
-	moon.light_energy = 0.6
+	moon.light_energy = 0.45
 	moon.light_volumetric_fog_energy = 1.5
 	moon.shadow_enabled = true
 	moon.directional_shadow_max_distance = 45.0
