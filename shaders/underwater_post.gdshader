@@ -26,6 +26,10 @@ uniform float wobble : hint_range(0.0, 0.03) = 0.004;
 uniform vec3 shaft_color : source_color = vec3(0.45, 0.85, 0.95);
 uniform float shaft_intensity : hint_range(0.0, 3.0) = 0.9;
 uniform float vignette : hint_range(0.0, 1.0) = 0.45;
+uniform float dispersion : hint_range(0.0, 0.02) = 0.004;        // colour fringing toward the screen edges
+uniform float snow_amount : hint_range(0.0, 2.0) = 1.0;          // suspended particles ("marine snow")
+uniform vec3 light_dir = vec3(0.42, 0.62, 0.66);                 // towards the moon (matches main.gd)
+uniform float scatter_intensity : hint_range(0.0, 2.0) = 0.7;    // glow when looking toward the light above
 
 void vertex() {
 	POSITION = vec4(VERTEX.xy, 1.0, 1.0); // full screen, at the near plane
@@ -53,7 +57,12 @@ void fragment() {
 
 	// ---- Absorption, murk and fog ----
 	float lod = clamp(dist * murk_blur, 0.0, 3.0) * strength;
-	vec3 scene = textureLod(screen_tex, uv, lod).rgb;
+	// Slight chromatic dispersion: red/blue sampled at opposite offsets, growing toward the edges.
+	vec2 cdir = (uv - 0.5);
+	vec2 coff = cdir * dispersion * (0.4 + dot(cdir, cdir) * 3.0) * strength;
+	vec3 scene = vec3(textureLod(screen_tex, uv + coff, lod).r,
+			textureLod(screen_tex, uv, lod).g,
+			textureLod(screen_tex, uv - coff, lod).b);
 	vec3 col = scene * exp(-absorption * dist);
 	float dfac = clamp(depth_below / 4.0, 0.0, 1.0);
 	vec3 fog_col = mix(shallow_color, deep_color, dfac);
@@ -78,6 +87,32 @@ void fragment() {
 	}
 	acc *= march_len / float(STEPS) * 0.08;
 	col += shaft_color * acc * shaft_intensity;
+
+	// ---- Forward scattering: the water glows where you look up toward the moon ----
+	float toward = pow(clamp(dot(ray_w, normalize(light_dir)), 0.0, 1.0), 5.0);
+	col += shaft_color * toward * scatter_intensity * exp(-depth_below * 0.35) * 0.35 * strength;
+
+	// ---- Suspended particles: three parallax layers, hidden behind nearer geometry, brighter in shafts ----
+	vec3 flakes = vec3(0.0);
+	for (int l = 0; l < 3; l++) {
+		float fl = float(l);
+		float zl = 1.2 + fl * 2.6;             // layer distance from the camera (m)
+		float cells = 26.0 + fl * 22.0;
+		vec2 puv = SCREEN_UV * vec2(cells * (VIEWPORT_SIZE.x / VIEWPORT_SIZE.y), cells);
+		// Particles drift slowly upward and sway, and shift with the camera yaw for parallax.
+		puv += vec2(sin(TIME * 0.3 + fl * 2.0) * 0.4 + ray_w.x * 40.0 / zl, -TIME * (0.25 + 0.1 * fl) + ray_w.y * 30.0 / zl);
+		vec2 cid = floor(puv);
+		vec2 cf = fract(puv) - 0.5;
+		vec2 off = (hash22(cid + fl * 31.0) - 0.5) * 0.6;
+		float rnd = hash21(cid + 7.0 * fl);
+		float rad = mix(0.03, 0.09, rnd) * (1.0 - fl * 0.2);
+		float dd = length(cf - off);
+		float f = (1.0 - smoothstep(rad * 0.4, rad, dd)) * step(0.55, rnd);
+		f *= step(zl, dist) * (0.4 + 0.6 * sin(TIME * (1.0 + rnd * 2.0) + rnd * 20.0) * 0.5 + 0.3);
+		f *= exp(-zl * fog_density * 2.5);
+		flakes += mix(shallow_color * 2.0, shaft_color, 0.5) * f * (0.5 + 0.9 * clamp(acc * 6.0, 0.0, 1.0));
+	}
+	col += flakes * snow_amount * 0.55 * strength * mix(1.0, 0.45, dfac);
 
 	// ---- Vignette ----
 	vec2 vc = SCREEN_UV * 2.0 - 1.0;

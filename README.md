@@ -147,3 +147,9 @@ or when columns switch on and off, and the film clears from the top with an unev
   match) with the planar reflection switched off per instance (`reflect_gate`), because that mirror image is made for
   your eye. If a portal exit is below the water line, the portal view now also gets the underwater look (absorption,
   fog, light shafts), which previously only your own camera had.
+
+### Underwater v2
+`underwater_post.gdshader` gained: slight chromatic dispersion toward the screen edges, forward-scattering glow when you
+look up toward the moon, and three parallax layers of suspended particles ("marine snow") that drift upward, hide behind
+nearer geometry and brighten inside the light shafts. Tunables: `dispersion`, `snow_amount`, `scatter_intensity`.
+Portal views use the same shader when their exit is below the water.
