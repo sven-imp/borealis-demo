@@ -11,8 +11,8 @@ uniform vec3 aurora_low : source_color = vec3(0.10, 1.00, 0.40);
 uniform vec3 aurora_mid : source_color = vec3(0.10, 0.75, 0.80);
 uniform vec3 aurora_high : source_color = vec3(0.70, 0.18, 0.85);
 uniform vec3 aurora_top : source_color = vec3(0.90, 0.12, 0.30);
-uniform float aurora_intensity = 3.2;
-uniform float aurora_speed = 0.05;
+uniform float aurora_intensity = 1.8;
+uniform float aurora_speed = 0.06;
 uniform float star_brightness = 1.3;
 uniform vec3 moon_dir = vec3(0.42, 0.62, 0.66);
 uniform vec3 moon_color : source_color = vec3(0.80, 0.88, 1.00);
@@ -23,34 +23,58 @@ uniform float moon_size = 0.030;
 uniform float lighting_aurora_factor : hint_range(0.0, 1.0) = 0.12;
 uniform float lighting_moon_factor : hint_range(0.0, 1.0) = 0.05;
 
-vec3 aurora(vec3 dir, float t) {
+// One curtain: a wavy sheet standing on a meandering line. Returns its density at ground position p.
+// Density = profile across the sheet * bright patches along it * fine vertical rays.
+float curtain_density(vec2 p, float t, float seed, out float across) {
+	// Centre line wanders slowly and folds into pleats (two scales of sine + noise).
+	float centre = sin(p.y * 0.30 + seed + t * 2.0) * 1.3 + sin(p.y * 0.83 - t * 3.5 + seed * 2.0) * 0.38
+		+ (vnoise2(vec2(p.y * 0.4 + seed, t * 1.5)) - 0.5) * 1.4;
+	float d = p.x - centre;
+	across = d;
+	// Thin sheet seen edge-on is bright; the profile is a little lopsided so one edge is sharper.
+	float prof = exp(-d * d * (d > 0.0 ? 2.6 : 5.5));
+	// Slowly drifting bright patches along the arc.
+	float patch = smoothstep(0.25, 0.75, vnoise2(vec2(p.y * 0.35 + seed * 3.0, t * 2.5)));
+	// Fine rays parallel to the magnetic field (vertical): high-frequency along the sheet.
+	float r = vnoise2(vec2(p.y * 6.0 + d * 1.5, t * 7.0 + seed)) * 0.65
+		+ vnoise2(vec2(p.y * 17.0 - d * 2.0, t * 11.0 + seed * 5.0)) * 0.35;
+	float rays = 0.25 + 0.75 * smoothstep(0.25, 0.85, r);
+	return prof * (0.2 + 0.8 * patch) * rays;
+}
+
+vec3 aurora(vec3 dir, float t, float jitter) {
 	vec3 col = vec3(0.0);
-	if (dir.y < 0.01) {
+	if (dir.y < 0.015) {
 		return col;
 	}
-	const int LAYERS = 20;
-	for (int i = 0; i < LAYERS; i++) {
-		float fi = float(i) / float(LAYERS);
-		// Intersect the view ray with a stack of virtual planes (one per altitude slice).
-		float h = (0.6 + fi * 1.0) / (dir.y + 0.15);
-		vec2 q = dir.xz * h;
-		// Curtain centre line meanders slowly; the second term folds it into pleats.
-		float u = q.x * 0.22 + sin(q.y * 0.16 + t * 3.0) * 0.9 + sin(q.y * 0.43 - t * 5.0) * 0.25;
-		vec2 w = vec2(u, q.y * 0.07 + t);
-		float ribbon = 0.6 * vnoise2(w) + 0.4 * vnoise2(w * 2.1 + 5.0);
-		float curtain = smoothstep(0.40, 0.64, ribbon);
-		// Vertical rays: fine streaks along the curtain direction that shimmer over time.
-		float rays = 0.55 + 0.45 * vnoise2(vec2(u * 16.0, t * 9.0 + fi * 3.0));
-		// Bright, sharp lower edge and a long soft fade upwards.
-		float edge = smoothstep(0.34, 0.56, ribbon) * (1.0 - smoothstep(0.62, 0.95, ribbon) * 0.5);
-		vec3 c = mix(aurora_low, aurora_mid, smoothstep(0.0, 0.35, fi));
-		c = mix(c, aurora_high, smoothstep(0.35, 0.75, fi));
-		c = mix(c, aurora_top, smoothstep(0.75, 1.0, fi) * 0.6);
-		col += c * (curtain * rays * 0.7 + edge * 0.5) * (1.0 - fi * 0.65) * (5.5 / float(LAYERS));
+	const int N = 26;
+	float inv_y = 1.0 / (dir.y + 0.06);
+	for (int i = 0; i < N; i++) {
+		// Altitude slice through the emission layer (fi: 0 = lower edge, 1 = top).
+		float fi = (float(i) + jitter) / float(N);
+		float h = mix(1.0, 3.4, fi);
+		// Ground-plane position of the view ray at that altitude. Vertical rays line up on the same
+		// (x, z), which makes them converge toward the zenith exactly like real auroral rays.
+		vec2 p = dir.xz * inv_y * h * 0.55;
+		float a1;
+		float a2;
+		float dens = curtain_density(p, t, 1.3, a1);
+		// Second, fainter curtain on a different heading and offset.
+		vec2 p2 = vec2(p.x * 0.55 + p.y * 0.83, -p.x * 0.83 + p.y * 0.55) + vec2(3.2, 0.0);
+		dens += 0.6 * curtain_density(p2, t * 0.8, 7.7, a2);
+		// Vertical profile: a thin bright lower edge, then a long exponential decay upward.
+		float vert = smoothstep(0.0, 0.05, fi) * exp(-fi * 3.2);
+		// Colour by altitude: magenta fringe at the bottom edge, strong green (557 nm), teal, then a
+		// dim red/violet at the top (630 nm / N2+ high up).
+		vec3 c = mix(aurora_high, aurora_low, smoothstep(0.0, 0.10, fi));
+		c = mix(c, aurora_mid, smoothstep(0.30, 0.65, fi) * 0.7);
+		c = mix(c, aurora_top, smoothstep(0.55, 1.0, fi) * 0.85);
+		col += c * dens * vert * (1.0 + 2.0 * exp(-fi * 14.0));
 	}
-	// Slow brightness pulsing across the sky.
-	float pulse = 0.8 + 0.2 * sin(t * 6.0 + dir.x * 3.0);
-	return col * pulse * smoothstep(0.0, 0.10, dir.y);
+	col *= 6.0 / float(N);
+	// Overall slow breathing, and fade toward the horizon (thicker air, further away).
+	float pulse = 0.85 + 0.15 * sin(t * 5.0 + dir.x * 2.0);
+	return col * pulse * smoothstep(0.0, 0.16, dir.y);
 }
 
 void sky() {
@@ -95,12 +119,13 @@ void sky() {
 	vec3 milky = vec3(0.35, 0.42, 0.62) * band * (0.25 + dust * 0.9) * 0.10 * above;
 
 	float lit = AT_CUBEMAP_PASS ? lighting_aurora_factor : 1.0;
-	vec3 au = aurora(dir, TIME * aurora_speed) * aurora_intensity * lit;
+	float jit = hash21(floor(EYEDIR.xz * 900.0 + EYEDIR.y * 311.0));
+	vec3 au = aurora(dir, TIME * aurora_speed, jit) * aurora_intensity * lit;
 
 	// Faint aurora wash on the horizon so the glow reads as bouncing off the fjord.
 	vec3 wash = aurora_low * 0.12 * exp(-abs(up) * 7.0) * aurora_intensity * lit;
 
 	// Aurora outshines the faintest stars behind it.
 	float au_l = clamp(dot(au, vec3(0.33)), 0.0, 1.0);
-	COLOR = base + moon + (stars + milky) * (1.0 - au_l * 0.7) + au * 1.3 + wash;
+	COLOR = base + moon + (stars + milky) * (1.0 - au_l * 0.7) + au + wash;
 }

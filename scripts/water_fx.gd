@@ -31,7 +31,7 @@ var _drip_t := 2.0
 
 var _drip_mat: ShaderMaterial
 var _drip_rect: ColorRect
-var _since := 0.0 ## seconds since the head left the water
+var _since := DRIP_DURATION ## seconds since the head left the water (starts dry)
 
 var _wet := 0.0 ## how recently we surfaced (1 -> 0): drives the runoff drips
 var _drain_left := 0
@@ -247,18 +247,21 @@ func _build_drip_overlay() -> void:
 
 
 func _update_drip_overlay(delta: float, under: bool) -> void:
+	# Only plays right after coming up from underwater: the timer restarts on the moment the head
+	# leaves the water, and stays dry (overlay hidden) otherwise.
 	if under:
+		_since = DRIP_DURATION
+	elif _was_under:
 		_since = 0.0
 	else:
-		_since += delta
-	# Fully wet for the first moments, then fading out as the water runs off.
-	var w := 0.0 if under else clampf(1.0 - _since / DRIP_DURATION, 0.0, 1.0)
+		_since = minf(_since + delta, DRIP_DURATION)
+	var w := clampf(1.0 - _since / DRIP_DURATION, 0.0, 1.0)
 	_drip_rect.visible = w > 0.001 and not under
 	if not _drip_rect.visible:
 		return
 	var vp := get_viewport().get_visible_rect().size
 	_drip_mat.set_shader_parameter("wetness", w)
-	_drip_mat.set_shader_parameter("since", minf(_since, 60.0))
+	_drip_mat.set_shader_parameter("since", _since)
 	_drip_mat.set_shader_parameter("aspect", vp.x / maxf(vp.y, 1.0))
 
 
