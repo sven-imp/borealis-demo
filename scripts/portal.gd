@@ -14,10 +14,34 @@ const MAIN_LAYER := 2 ## render layer 2: what the player's camera sees of the po
 ## Render layers 5 and 6: the "nested" surface only the portal cameras see (one per portal), so the
 ## player's camera can use the newest feed while the portal cameras use the previous frame's.
 const NESTED_BITS := [16, 32]
+## Render layer 8: the player's own body. Hidden from the player's camera (first person), but visible
+## in portal views and water reflections.
+const PLAYER_BIT := 128
+const WATER_BIT := 64 ## render layer 7: the water surface (hidden from its own reflection camera)
 
 ## Cull mask for cameras that are not portal cameras: everything except the nested surfaces.
 static func world_cull_mask() -> int:
-	return 0xFFFFF & ~(int(NESTED_BITS[0]) | int(NESTED_BITS[1]))
+	return 0xFFFFF & ~(int(NESTED_BITS[0]) | int(NESTED_BITS[1]) | PLAYER_BIT)
+
+
+## Environment for cameras that render into a texture which is later drawn by the main camera
+## (portal feeds, water reflections). The main camera tonemaps and applies glow/colour grading to
+## the final image, so the feed must stay linear: with the full environment the picture would be
+## tonemapped twice (a darker, more contrasty portal that doesn't match the world around it).
+## `light` additionally drops the expensive screen-space and volumetric effects.
+static func feed_environment(src: Environment, light: bool) -> Environment:
+	var e := src.duplicate() as Environment
+	e.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	e.tonemap_exposure = 1.0
+	e.glow_enabled = false
+	e.adjustment_enabled = false
+	e.ssao_enabled = false # screen-space AO has no depth history in these off-axis views
+	if light:
+		e.sdfgi_enabled = false
+		e.ssr_enabled = false
+		e.ssil_enabled = false
+		e.volumetric_fog_enabled = false
+	return e
 
 
 var linked: Portal
@@ -125,7 +149,7 @@ func _add_view() -> void:
 	vp.use_debanding = false
 	add_child(vp)
 	var c := Camera3D.new()
-	c.cull_mask = 1 # world only; set_recursive() adds this portal's nested surface
+	c.cull_mask = 1 | PLAYER_BIT # world + the player's body; set_recursive() adds this portal's nested surface
 	if _env != null:
 		c.environment = _env
 	vp.add_child(c)
@@ -144,7 +168,7 @@ func set_recursive(on: bool) -> void:
 	if on and vps.size() < 2:
 		_add_view()
 	for c in cams:
-		c.cull_mask = (1 | nested_bit) if on else 1
+		c.cull_mask = (1 | PLAYER_BIT | nested_bit) if on else (1 | PLAYER_BIT)
 	surface_n.visible = on
 	if not on:
 		_write = 0

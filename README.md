@@ -121,3 +121,19 @@ or when columns switch on and off, and the film clears from the top with an unev
   bright lower edge, fine vertical rays that converge toward the zenith, drifting bright patches, and colour by
   altitude (magenta fringe, green, teal, dim red/violet on top). A second, fainter curtain crosses at another angle.
 - Screen drips now play **only** when your head comes out of the water (they used to be visible at start-up).
+
+## Portal colour fix, water reflections, player body
+- **Portal cameras (#15):** feeds are now rendered with a *linear* environment (no tonemap, glow or colour grading,
+  no SSAO) built by `Portal.feed_environment()`. Before, the picture was tonemapped once in the portal view and again
+  on the main screen, so portals looked darker and more contrasty than the world around them.
+- **Water reflections (#16):** `scripts/water_reflection.gd` renders a mirrored camera looking up through the pit's
+  rectangle (same off-axis window trick as the portals, near plane = the water surface, so nothing below the water
+  leaks in). `water_ice.gdshader` samples it distorted by the wave normal and weighted by Fresnel, so you see the
+  columns, lamps, sky, aurora, moon and your own body mirrored in the water. It only renders while the water is on
+  screen and you are above it. Low quality turns it off (sky reflections only), Medium 512 px, High 768 px.
+  Portal views reuse the same water material, so reflections seen *through* a portal come from your camera's
+  point of view, not the portal's.
+- **Player body (#17):** `models/player_body.glb` (built by `tools/build_player.py`) is a technician in an insulated
+  hi-vis suit with a battery pack. It is invisible in first person (render layer 8 is culled by your camera) but
+  you see it in portals and water reflections. `scripts/player_body.gd` animates it: walk/run swing, head pitch
+  follows the camera, crouch squash and a face-down swim pose.

@@ -34,6 +34,12 @@ uniform float ripple_now = 0.0;
 uniform float ripple_speed = 1.9;
 uniform float ripple_normal = 0.8;
 
+// Planar reflection (water_reflection.gd): a mirrored camera looking up through the pit's rectangle, so
+// the image maps 1:1 onto the water surface in world XZ. reflect_amount = 0 turns it off.
+uniform sampler2D reflect_tex : source_color, filter_linear, repeat_disable;
+uniform vec4 reflect_rect = vec4(-5.0, -5.0, 5.0, 5.0); // xmin, zmin, xmax, zmax
+uniform float reflect_amount : hint_range(0.0, 1.0) = 0.0;
+uniform float reflect_distort : hint_range(0.0, 0.2) = 0.05;
 uniform sampler2D screen_tex : hint_screen_texture, repeat_disable, filter_linear_mipmap;
 uniform sampler2D depth_tex : hint_depth_texture, repeat_disable, filter_nearest;
 
@@ -188,10 +194,24 @@ void fragment() {
 	vec3 ice_albedo = ice_color * (0.35 + 0.35 * fbm2_lite(p * 2.0));
 	vec3 ice_emit = refr * ice_color * ice_t + vec3(0.75, 0.95, 1.0) * crack * 0.55;
 
-	ALBEDO = mix(water_albedo, ice_albedo, ice);
-	EMISSION = mix(water_emit, ice_emit, ice) + vec3(0.6, 0.85, 1.0) * front_glow * 0.5;
+	// ---- Planar reflection, weighted by Fresnel (grazing angles mirror, looking down sees through) ----
+	vec3 refl = vec3(0.0);
+	float refl_w = 0.0;
+	if (reflect_amount > 0.001) {
+		vec2 rsize = reflect_rect.zw - reflect_rect.xy;
+		vec2 ruv2 = (world_pos.xz - reflect_rect.xy) / rsize;
+		ruv2.y = 1.0 - ruv2.y; // image "up" is +Z
+		ruv2 += nw.xz * reflect_distort * (1.0 - 0.6 * ice);
+		vec2 edge = smoothstep(vec2(0.0), vec2(0.04), ruv2) * (1.0 - smoothstep(vec2(0.96), vec2(1.0), ruv2));
+		refl = textureLod(reflect_tex, clamp(ruv2, vec2(0.002), vec2(0.998)), mix(0.0, 2.5, ice)).rgb;
+		float fres = 0.02 + 0.98 * pow(1.0 - clamp(dot(nw, Vw), 0.0, 1.0), 5.0);
+		refl_w = clamp(fres * 1.6, 0.0, 1.0) * edge.x * edge.y * reflect_amount * (1.0 - foam) * (1.0 - 0.5 * ice);
+	}
+
+	ALBEDO = mix(water_albedo, ice_albedo, ice) * (1.0 - refl_w);
+	EMISSION = mix(water_emit, ice_emit, ice) * (1.0 - refl_w) + vec3(0.6, 0.85, 1.0) * front_glow * 0.5 + refl * refl_w;
 	ROUGHNESS = mix(0.03, 0.10, ice) + foam * 0.5;
-	SPECULAR = 0.55;
+	SPECULAR = mix(0.55, 0.12, reflect_amount * (1.0 - ice)); // the mirror image already contains the sky
 	METALLIC = 0.0;
 	}
 }

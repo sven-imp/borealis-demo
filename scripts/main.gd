@@ -27,6 +27,9 @@ var water_fx: WaterFX
 var audio: GameAudio
 var env: Environment
 var player: Player
+var water_refl: WaterReflection
+var body: PlayerBody
+var feed_env: Environment # linear environment shared by portal feeds and water reflections
 var portal_a: Portal
 var portal_b: Portal
 var turbine: Node3D
@@ -487,6 +490,7 @@ func _build_level() -> void:
 	pm.subdivide_depth = 128
 	water.mesh = pm
 	water.material_override = water_mat
+	water.layers = 1 | Portal.WATER_BIT # not drawn by its own reflection camera
 	water.position = Vector3(0, -0.6, 0)
 	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(water)
@@ -520,6 +524,9 @@ func _build_player() -> void:
 	player.position = Vector3(0, 0.05, 9.5)
 	add_child(player)
 	player.camera.cull_mask = Portal.world_cull_mask() # not the portal-camera-only nested surfaces
+	body = PlayerBody.new()
+	player.add_child(body)
+	body.setup(player)
 	_build_viewmodel()
 
 
@@ -809,19 +816,17 @@ func _build_hud() -> void:
 # --------------------------------------------------------------------------- portals
 
 func _build_portals() -> void:
-	var lite: Environment = null
-	if portal_lite_environment:
-		lite = env.duplicate() as Environment
-		lite.sdfgi_enabled = false
-		lite.ssr_enabled = false
-		lite.ssil_enabled = false
-		lite.volumetric_fog_enabled = false
+	var lite := Portal.feed_environment(env, portal_lite_environment)
+	feed_env = lite
 	portal_a = Portal.new()
 	portal_b = Portal.new()
 	add_child(portal_a)
 	add_child(portal_b)
 	portal_a.setup(PORTAL_SHADER, PORTAL_HALO_SHADER, Color(0.10, 0.55, 1.0), lite, 0)
 	portal_b.setup(PORTAL_SHADER, PORTAL_HALO_SHADER, Color(1.0, 0.45, 0.10), lite, 1)
+	water_refl = WaterReflection.new()
+	add_child(water_refl)
+	water_refl.setup(player.camera, water_mat, WATER_Y, Rect2(-5.0, -5.0, 10.0, 10.0), lite)
 	portal_a.linked = portal_b
 	portal_b.linked = portal_a
 
@@ -1018,6 +1023,7 @@ func _apply_quality() -> void:
 		p.res_scale = [0.5, 0.75, 1.0][q]
 		p.set_msaa(Viewport.MSAA_2X if q >= 2 else Viewport.MSAA_DISABLED)
 		p.set_recursive(q >= 1)
+	water_refl.set_quality(q)
 
 
 func _update_hud() -> void:
