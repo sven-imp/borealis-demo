@@ -28,7 +28,7 @@ func setup(p_cam: Camera3D, p_mat: ShaderMaterial, p_water_y: float, p_rect: Rec
 	viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	var side := 640
 	viewport.size = Vector2i(side, maxi(int(round(side * rect.size.y / rect.size.x)), 64))
-	viewport.msaa_3d = Viewport.MSAA_DISABLED
+	viewport.msaa_3d = Viewport.MSAA_2X # smooths the mirrored edges (columns, rim)
 	viewport.positional_shadow_atlas_size = 1024
 	viewport.use_debanding = false
 	add_child(viewport)

@@ -42,7 +42,7 @@ uniform float reflect_amount : hint_range(0.0, 1.0) = 0.0;
 // Per mesh instance: 1 on the player's water mesh, 0 on the copy that portal cameras draw (the mirror
 // image is made for the player's eye, so it would be wrong from a portal camera's point of view).
 instance uniform float reflect_gate : hint_range(0.0, 1.0) = 1.0;
-uniform float reflect_distort : hint_range(0.0, 0.2) = 0.05;
+uniform float reflect_distort : hint_range(0.0, 0.2) = 0.018;
 uniform sampler2D screen_tex : hint_screen_texture, repeat_disable, filter_linear_mipmap;
 uniform sampler2D depth_tex : hint_depth_texture, repeat_disable, filter_nearest;
 
@@ -207,9 +207,9 @@ void fragment() {
 		ruv2.y = 1.0 - ruv2.y; // image "up" is +Z
 		ruv2 += nw.xz * reflect_distort * (1.0 - 0.6 * ice);
 		vec2 edge = smoothstep(vec2(0.0), vec2(0.04), ruv2) * (1.0 - smoothstep(vec2(0.96), vec2(1.0), ruv2));
-		refl = textureLod(reflect_tex, clamp(ruv2, vec2(0.002), vec2(0.998)), mix(0.0, 2.5, ice)).rgb;
-		float fres = 0.10 + 0.90 * pow(1.0 - clamp(dot(nw, Vw), 0.0, 1.0), 4.0); // stylised: night water mirrors even head-on
-		refl_w = clamp(fres * 1.5, 0.0, 0.92) * edge.x * edge.y * reflect_on * (1.0 - foam) * (1.0 - 0.5 * ice);
+		refl = textureLod(reflect_tex, clamp(ruv2, vec2(0.002), vec2(0.998)), mix(1.0, 2.5, ice)).rgb; // a little blur hides the low resolution and ripple aliasing
+		float fres = 0.05 + 0.95 * pow(1.0 - clamp(dot(nw, Vw), 0.0, 1.0), 4.0); // stylised: night water mirrors even head-on
+		refl_w = clamp(fres * 1.3, 0.0, 0.85) * edge.x * edge.y * reflect_on * (1.0 - foam) * (1.0 - 0.5 * ice);
 	}
 
 	ALBEDO = mix(water_albedo, ice_albedo, ice) * (1.0 - refl_w);
